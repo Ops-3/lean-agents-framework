@@ -34,6 +34,16 @@ ls results/               # finished work shows up here
 ```
 Wait with `sleep 60` between checks. Don't poll every few seconds.
 
+### Keep checking on long work (Claude Code lead)
+If you are a Claude Code lead, use the `/loop` command so you keep checking without being told to.
+The user types it (you can't start it yourself); suggest the line:
+```
+/loop 5m check the workers: run klc.sh ls and klc.sh peek on each, read new files in results/, nudge anyone stuck, stop finished ones, and tell me when all are done
+```
+Leave out the interval (`/loop check the workers …`) and Claude paces itself. End the loop once every
+worker has finished and you've reported. `/loop` is Claude Code only — a kilo lead should just
+`sleep 60` and check again.
+
 ## Talk
 - Nudge: `klc.sh say rs0 "Also handle the empty-input case"`
 - Workers can message you or each other the same way (`klc.sh say <name> "..."`); tell them your name.
