@@ -37,6 +37,6 @@ docs/        setup.md, plus a standalone Claude extension guide
   the internet.
 - The repo holds no keys or sessions. Your browser profile stays on your machine.
 
-**Status:** early. The launcher and skill are small by design; browser attach depends on your Chrome version (see the Mode 2 guide).
+**Status:** early. The launcher and skill are small by design; browser attach depends on your Chrome version (see docs/setup.md).
 
 MIT licensed.
