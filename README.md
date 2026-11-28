@@ -91,7 +91,8 @@ file's path. Pasting a long brief straight into an agent's screen often doesn't 
 Don't want to start the workers yourself? Give the lead agent the **agent-cluster** skill (installed by
 setup) and just ask: *"Split this into three parts and run them as rs0, rs1 and rs2."* The lead starts
 the workers, briefs them, checks on them with `peek`, collects their results and stops them when
-they're done. It's a plain skill, a page of instructions in `skills/agent-cluster/SKILL.md`, not a
+they're done. For long jobs, type `/loop 5m check the workers` in Claude Code and the lead keeps
+checking on its own until they finish. It's a plain skill, a page of instructions in `skills/agent-cluster/SKILL.md`, not a
 service. Good for long jobs that split into independent pieces.
 
 ### "Keep the bill small"
