@@ -11,6 +11,8 @@ anything with a web UI is reached through the browser you already use.
 `clc.sh` (Claude Code) and `klc.sh` (kilo) run agents in tmux, and a small **browser skill**
 lets them use your running, signed-in Chrome over CDP. Setup and browser details: [docs/setup.md](docs/setup.md).
 
+**Running many agents at once, and keeping tokens cheap:** [docs/multi-agent.md](docs/multi-agent.md).
+
 *Separate, not part of the framework:* if you only want Claude working in your own browser
 interactively, [docs/claude-extension-guide.md](docs/claude-extension-guide.md) is a short guide to the Claude extension.
 
