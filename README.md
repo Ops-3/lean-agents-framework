@@ -7,18 +7,14 @@ tmux for the agents, your already-signed-in browser for the web, plain files for
 No MCP servers, no OAuth apps, no per-service integrations. Mail, docs, dashboards —
 anything with a web UI is reached through the browser you already use.
 
-## Two modes
+## What it is
+`clc.sh` (Claude Code) and `klc.sh` (kilo) run agents in tmux, and a small **browser skill**
+lets them use your running, signed-in Chrome over CDP. Setup and browser details: [docs/setup.md](docs/setup.md).
 
-| | Mode 1 — extension | Mode 2 — terminal agents |
-|---|---|---|
-| What | Claude extension in your browser | `clc.sh` / `klc.sh` + CDP skill |
-| Needs | the extension | tmux, node ≥ 22, Chrome with remote debugging on |
-| Good for | interactive one-offs | long-running, repeatable, several agents |
-| Guide | [docs/mode-1-extension.md](docs/mode-1-extension.md) | [docs/mode-2-cdp.md](docs/mode-2-cdp.md) |
+*Separate, not part of the framework:* if you only want Claude working in your own browser
+interactively, [docs/claude-extension-guide.md](docs/claude-extension-guide.md) is a short guide to the Claude extension.
 
-They are independent. Pick one per task so they don't fight over a tab.
-
-## Quickstart (Mode 2)
+## Quickstart
 ```sh
 git clone https://github.com/shekhar7x/lean-agents-framework && cd lean-agents-framework
 ./workspace/setup.sh                 # installs clc/klc + the browser skill, runs doctor
@@ -31,7 +27,7 @@ exists and starting it if not. Anything else passes straight to the tool.
 ```
 workspace/   agent.sh (the launcher), clc.sh, klc.sh, setup.sh   ~60 lines total
 skills/browser-cdp/   SKILL.md + cdp.mjs, a ~50-line CDP client, no dependencies
-docs/        one guide per mode
+docs/        setup.md, plus a standalone Claude extension guide
 ```
 
 ## Safety

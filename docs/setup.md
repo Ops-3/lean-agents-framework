@@ -1,4 +1,4 @@
-# Mode 2 — `clc.sh` / `klc.sh` + CDP skill
+# Setup — `clc.sh` / `klc.sh` + browser skill
 
 Terminal agents (Claude Code or kilo) in tmux, each able to use your running,
 signed-in browser through the `browser-cdp` skill.

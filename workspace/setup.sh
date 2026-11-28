@@ -8,7 +8,7 @@ doctor() {
   for c in node tmux claude kilo; do command -v $c >/dev/null && echo "ok   $c" || echo "miss $c"; done
   node -e 'process.exit(typeof WebSocket=="function"?0:1)' && echo "ok   node has WebSocket" || echo "miss node >= 22"
   node "$root/skills/browser-cdp/cdp.mjs" tabs >/dev/null 2>&1 && echo "ok   browser reachable" \
-    || echo "miss browser not reachable  (see docs/mode-2-cdp.md)"
+    || echo "miss browser not reachable  (see docs/setup.md)"
 }
 if [ "$1" != doctor ]; then
   mkdir -p ~/.local/bin

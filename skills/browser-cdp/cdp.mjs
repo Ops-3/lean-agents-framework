@@ -16,7 +16,7 @@ async function endpoint() {
     try { const [p, path] = fs.readFileSync(`${d}/DevToolsActivePort`, "utf8").split("\n"); return `ws://127.0.0.1:${p}${path}`; } catch {} }
   const port = process.env.CDP_PORT || 9222;
   try { return (await (await fetch(`http://localhost:${port}/json/version`)).json()).webSocketDebuggerUrl; }
-  catch { die("no browser to attach to — see docs/mode-2-cdp.md"); }
+  catch { die("no browser to attach to — see docs/setup.md"); }
 }
 const ws = new WebSocket(await endpoint());
 await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(die("connection refused — enable remote debugging, then click Allow in Chrome")); });

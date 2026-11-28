@@ -6,7 +6,7 @@ description: Drive the user's already-running, signed-in Chrome over CDP — rea
 # browser-cdp
 
 Controls the browser the user already has open (their sessions are logged in).
-Needs it started with `--remote-debugging-port=9222` (see docs/mode-2-cdp.md).
+Needs it started with `--remote-debugging-port=9222` (see docs/setup.md).
 
 ```
 CDP=~/.claude/skills/browser-cdp/cdp.mjs     # or ~/.config/kilo/skills/browser-cdp/cdp.mjs

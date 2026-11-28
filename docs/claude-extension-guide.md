@@ -1,4 +1,6 @@
-# Mode 1 — Claude extension (guide only)
+# Claude extension — a standalone guide
+
+This is only a guide. Nothing in this repo uses the extension.
 
 No terminal, no CDP, no `clc`/`klc`. Claude works in your own browser through the
 Claude extension, from the Claude web app.
@@ -8,7 +10,7 @@ Claude extension, from the Claude web app.
 3. Ask Claude in plain words: *"In this tab, find the invoices from March and list totals."*
 
 **Good for:** interactive one-off work in your real signed-in sessions.
-**Not for:** unattended or repeatable runs — use [Mode 2](mode-2-cdp.md).
+**Not for:** unattended or repeatable runs — use the agents in [setup.md](setup.md).
 
 **Habits that help**
 - One task per tab; say which tab you mean.
