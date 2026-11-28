@@ -26,9 +26,8 @@ Override with `CDP_URL`, `CDP_PROFILE` or `CDP_PORT` if needed.
 
 ## Run agents
 ```sh
-clc.sh -n research "summarise my open tabs"   # new Claude Code agent in tmux "research"
-klc.sh -n inbox                               # new kilo agent in tmux "inbox"
-clc.sh -a research                            # attach / resume
+clc.sh -a research "summarise my open tabs"   # Claude Code agent "research": resumes it, or starts it
+klc.sh -a inbox                               # kilo agent "inbox"
 tmux send-keys -t research -l "check the March invoices"; tmux send-keys -t research Enter
 ```
 tmux is the local message bus: `send-keys` to talk to an agent, `capture-pane -p` to

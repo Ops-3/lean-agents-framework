@@ -22,10 +22,10 @@ They are independent. Pick one per task so they don't fight over a tab.
 ```sh
 git clone https://github.com/shekhar7x/lean-agents-framework && cd lean-agents-framework
 ./workspace/setup.sh                 # installs clc/klc + the browser skill, runs doctor
-clc.sh -n research "open my dashboard and summarise it"
+clc.sh -a research "open my dashboard and summarise it"
 ```
-`clc.sh` is Claude Code, `klc.sh` is kilo. `-n NAME` starts an agent in tmux session
-`NAME`, `-a NAME` attaches or resumes it. Anything else passes straight to the tool.
+`clc.sh` is Claude Code, `klc.sh` is kilo. `-a NAME` is the only command you need: it attaches agent `NAME` in tmux, resuming it if it
+exists and starting it if not. Anything else passes straight to the tool.
 
 ## What's inside
 ```
