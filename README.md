@@ -87,6 +87,13 @@ Each agent has a name, and `say` is how you reach a name. That's the entire mess
 One tip that saves headaches: for anything longer than a sentence, put it in a file and `say` the
 file's path. Pasting a long brief straight into an agent's screen often doesn't register.
 
+### "Let one agent run the whole team"
+Don't want to start the workers yourself? Give the lead agent the **agent-cluster** skill (installed by
+setup) and just ask: *"Split this into three parts and run them as rs0, rs1 and rs2."* The lead starts
+the workers, briefs them, checks on them with `peek`, collects their results and stops them when
+they're done. It's a plain skill, a page of instructions in `skills/agent-cluster/SKILL.md`, not a
+service. Good for long jobs that split into independent pieces.
+
 ### "Keep the bill small"
 Most coding chores don't need your most expensive model. Run the everyday agents with `klc.sh` on a
 cheap, capable coding model such as **MiniMax** (choose the model in kilo's settings, and check the
@@ -110,7 +117,7 @@ it with `CDP_URL` or `CDP_PORT`. Native Windows agents aren't supported yet.
 
 ```
 workspace/   the launcher (agent.sh), clc.sh, klc.sh, setup.sh
-skills/      browser-cdp: the skill that lets agents use your Chrome
+skills/      browser-cdp (agents use your Chrome) and agent-cluster (an agent runs its own workers)
 ```
 
 If you only want Claude to help in your browser while you watch, the Claude extension does that by

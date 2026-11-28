@@ -13,7 +13,7 @@ doctor() {
 if [ "$1" != doctor ]; then
   mkdir -p ~/.local/bin
   for n in clc klc; do ln -sf "$here/$n.sh" ~/.local/bin/$n.sh; done
-  for d in ~/.claude/skills ~/.config/kilo/skills; do mkdir -p "$d"; ln -sfn "$root/skills/browser-cdp" "$d/browser-cdp"; done
-  echo "installed: clc.sh klc.sh (~/.local/bin) + browser-cdp skill"
+  for d in ~/.claude/skills ~/.config/kilo/skills; do mkdir -p "$d"; for s in "$root"/skills/*/; do ln -sfn "${s%/}" "$d/$(basename "$s")"; done; done
+  echo "installed: clc.sh klc.sh (~/.local/bin) + skills: $(ls "$root/skills" | tr '\n' ' ')"
 fi
 doctor
