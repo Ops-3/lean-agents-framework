@@ -33,11 +33,12 @@ You need `tmux`, `node` 22 or newer, and `claude` and/or `kilo` installed.
 ```sh
 git clone https://github.com/shekhar7x/lean-agents-framework
 cd lean-agents-framework
-./workspace/setup.sh
+cp bin/clc.sh bin/klc.sh ~/.local/bin/                     # the two launchers
+cp -R skills/* ~/.claude/skills/                           # skills for Claude Code
+mkdir -p ~/.config/kilo/skills && cp -R skills/* ~/.config/kilo/skills/   # and for kilo
 ```
 
-That puts `clc.sh` and `klc.sh` on your path, installs the browser skill for both tools, and tells
-you if anything is missing. Run `./workspace/setup.sh doctor` whenever something seems off.
+That's the install. Make sure `~/.local/bin` is on your PATH.
 
 **One thing to do in Chrome.** Open `chrome://inspect/#remote-debugging` and switch remote
 debugging on (Chrome 144 or newer). Chrome will ask you to click *Allow* when an agent connects.
@@ -52,7 +53,9 @@ klc.sh -a inbox
 clc.sh -a research "Read the tabs I have open and give me a summary"
 ```
 `-a` is the one command to remember. It starts the agent if it's new and picks it back up if it
-isn't. Close the terminal. Come back tomorrow, run the same line, and you're in the same conversation.
+isn't. Close the terminal and run the same line later: you're back in the same agent, still running.
+(Claude Code also resumes the conversation by name. Kilo agents are found by name only while running; after a
+reboot, `kilo -c` continues the last session in a folder.)
 
 ### "Check my email"
 Open your mail in Chrome like you always do (Zoho, Outlook, Gmail, anything), then:
@@ -72,20 +75,21 @@ clc.sh -a reviewer
 Name each one after its job. Then manage them like colleagues:
 
 ```sh
-klc.sh ls                                    # who's running?
-klc.sh say fix-login "The redirect after login is broken"
-klc.sh say reviewer tasks/review.md          # hand over a longer brief as a file
-klc.sh peek fix-login                        # what is it doing right now?
-klc.sh stop fix-login                        # thanks, you're done
+klc.sh list                                              # who's running?
+tmux send-keys -t fix-login -l "The redirect after login is broken"; tmux send-keys -t fix-login Enter
+tmux capture-pane -p -t fix-login | tail -20             # what is it doing right now?
+tmux kill-session -t fix-login                           # thanks, you're done
 ```
 
 ### "Let the agents talk to each other"
-They use the same commands you do. Tell the reviewer: *"When you find a problem, run
-`klc.sh say fix-login "<what's wrong>"`."* Now the review loop runs without you in the middle.
-Each agent has a name, and `say` is how you reach a name. That's the entire messaging system.
+They use the same commands you do. Tell the reviewer: *"When you find a problem, send it to fix-login
+with `tmux send-keys -t fix-login -l "<what's wrong>"` and then `tmux send-keys -t fix-login Enter`."*
+Now the review loop runs without you in the middle. Each agent has a name, and `send-keys` is how you
+reach a name. That's the entire messaging system.
 
-One tip that saves headaches: for anything longer than a sentence, put it in a file and `say` the
-file's path. Pasting a long brief straight into an agent's screen often doesn't register.
+One tip that saves headaches: for anything longer than a sentence, put it in a file and send the
+file's path (*"read tasks/review.md and do it"*). Pasting a long brief straight into an agent's screen
+often doesn't register.
 
 ### "Let one agent run the whole team"
 Don't want to start the workers yourself? Give the lead agent the **agent-cluster** skill (installed by
@@ -117,8 +121,8 @@ it with `CDP_URL` or `CDP_PORT`. Native Windows agents aren't supported yet.
 ## What's in the box
 
 ```
-workspace/   the launcher (agent.sh), clc.sh, klc.sh, setup.sh
-skills/      browser-cdp (agents use your Chrome) and agent-cluster (an agent runs its own workers)
+bin/      clc.sh and klc.sh: the two launchers, each a few lines
+skills/   browser-cdp (agents use your Chrome) and agent-cluster (an agent runs its own workers)
 ```
 
 If you only want Claude to help in your browser while you watch, the Claude extension does that by
