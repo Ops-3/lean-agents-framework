@@ -358,6 +358,32 @@ cmd_import() {
   [ "$confirm" = 1 ] || echo "$count found. Nothing registered yet: run 'laf --import --confirm' to add them."
 }
 
+# ---------- find an existing session by name (so laf NAME resumes it even if never imported)
+claude_find() {   # name: claude<TAB>folder<TAB>mtime of the newest session titled exactly NAME, in any folder
+  local f dir
+  f=$(grep -l -E "\"(customTitle|agentName)\": ?\"$1\"" "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null |
+    while IFS= read -r f; do printf '%s\t%s\n' "$(file_mtime "$f")" "$f"; done | sort -nr | head -1 | cut -f2-)
+  [ -n "$f" ] || return 0
+  dir=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | head -1 | sed -E 's/.*:"([^"]*)"/\1/')
+  [ -n "$dir" ] && printf 'claude\t%s\t%s\n' "$dir" "$(file_mtime "$f")"
+}
+kilo_find() {   # name: kilo<TAB>folder<TAB>updated of the newest session titled exactly NAME
+  kilo_sessions | awk -F'\t' -v n="$1" '$1 == n { printf "kilo\t%s\t%s\n", $3, $4 }' | sort -t"$(printf '\t')" -k3,3nr | head -1
+}
+find_existing() { { claude_find "$1"; kilo_find "$1"; } | sort -t"$(printf '\t')" -k3,3nr | head -1; }
+
+import_if_known() {   # a session named $n already exists in claude/kilo: register it and use its folder
+  local hit ie id iu
+  [ -z "$(reg_row "$n")" ] || return 0
+  alive "$n" && return 0
+  [ "$here" = 1 ] && return 0
+  hit=$(find_existing "$n"); [ -n "$hit" ] || return 0
+  IFS=$'\t' read -r ie id iu <<<"$hit"
+  reg_put "$n" "$ie" "$id" "$iu" "$iu" "(imported)"
+  echo "laf: found an existing $ie session named $n in $(tilde "$id"); resuming it there"
+  load_row
+}
+
 # ---------- attach / start
 load_row() { IFS=$'\t' read -r _ re rd rc rs rt <<<"$(reg_row "$n")"; }
 
@@ -433,6 +459,7 @@ note_running() {
 launch_one() {
   e="$e_arg"; load_row
   if alive "$n" && [ -z "$(reg_row "$n")" ]; then adopt_live; fi
+  import_if_known
   pick_engine
   if alive "$n"; then note_running; else start_agent; fi
   if [ "$det" = 1 ]; then echo "laf: $n running"; else open_agent "$n"; fi
