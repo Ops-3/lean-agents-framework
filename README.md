@@ -1,95 +1,98 @@
 # Lean Agents Framework (`laf`)
 
-Coding agents that stay alive in tmux, reopen from anywhere, and come back in the right folder.
-A plain word is an agent name. Everything else is a flag.
+Run Claude Code agents that keep working after you close the terminal, and reopen any of them later with one short command.
 
-```sh
-laf research                          # start an agent called "research", or reattach to it
-laf rs1 -d -p "summarise my tabs"     # start in the background with a first task
-laf                                   # list agents: name, engine, running/stopped, folder, task
-```
+## Quick start
 
-## Install
+**1. Install what `laf` needs (once)**
+- [Claude Code](https://claude.com/claude-code), signed in.
+- The Claude extension for Chrome (Chrome Web Store), signed in with the same account. It lets agents use your logged-in browser. Skip it if you don't need that.
+- `tmux`. On a Mac: `brew install tmux`.
 
-You need `tmux`, bash and [Claude Code](https://claude.com/claude-code).
-
+**2. Install `laf`**
 ```sh
 curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash
 ```
+If it says `~/.local/bin` is not on your PATH, add it, then open a new terminal.
 
-It is safe to run again. Running it again, or `laf --update`, downloads the latest version, reinstalls it and keeps
-your config and agent list. Prefer to read it first? `git clone https://github.com/shekhar7x/lean-agents-framework`,
-then `bin/setup.sh` does the same.
+**3. Use it**
+```sh
+laf kc0              # start an agent called kc0 (or reopen it if it exists)
+laf                  # see your agents
+laf --stop kc0       # stop it
+```
+`laf kc0` again later brings it back in the same folder, with the same conversation.
+To leave an agent running and get your terminal back, press `Ctrl-b` and then `d`.
 
-This puts `laf`, `lafc` and `lafk` in `~/.local/bin` (make sure that folder is on your PATH), adds a Claude skill so
-your agents know how to use `laf`, and creates a starter config at `~/.config/laf/config`.
+That's all you need. Everything below is optional.
 
-For browser use, install the Claude extension in each Chrome profile you want agents to control.
+---
 
-## How it works
-
-- **tmux** keeps each agent running under its name. Close the terminal, come back later, run the same line.
-- **A small list** (`~/.local/state/laf/agents.tsv`: name, engine, folder, created, started, task) remembers every agent.
-  If one has stopped (reboot, crash), `laf NAME` restarts it **in its original folder**, from any directory. Claude
-  resumes the conversation by name.
-- **Claude starts with the Chrome extension and Remote Control on**, so it can use your signed-in browser and you can
-  follow it from claude.ai/code or your phone. If your plan doesn't include Remote Control, put `LAF_REMOTE=0`
-  in your config.
-- **Claude agents run with all permissions allowed**: no approval prompts, like `--dangerously-skip-permissions`. That is
-  what lets them work while you are away, and it also means they can run any command and use your signed-in browser.
-  Turn it off with `LAF_SKIP_PERMS=0` in your config. Kilo has no such flag; its approvals come from kilo's own config.
-
-## Commands
+## Everyday commands
 
 | | |
 |---|---|
-| `laf NAME` | start the agent, or reattach if it exists. New agents start in the current folder |
-| `-d` | start in the background (no attach). Needed when starting several names or from inside another agent |
-| `-p "task"`, `--prompt` | first task. Delivered when the agent starts or restarts; not sent to an agent that is already running |
-| `-e claude\|kilo` | engine for a new agent (default claude) |
-| `--here` | re-record the agent's folder as the current one |
-| `laf rs0 rs1 rs2 -d -p "task"` | start several at once |
-| `lafc`, `lafk` | same as `laf -e claude` / `laf -e kilo` |
-| `laf`, `laf --list [PATTERN] [-v]`, `laf -l` | list agents: state, last activity, folder, task (`-v` adds the last output line) |
-| `laf --read NAME [LINES] [PAGE]` | the last 20 lines of an agent's screen; `--read rs1 50` for 50, `--read rs1 20 2` for the 20 before those |
-| `laf --stop rs0 rs1`, `laf --stop ks+ rs+` | stop agents (no confirmation); they stay in the list and `laf NAME` restarts them |
-| `laf --delete NAME` or `rs+` | list what would be deleted (deletes nothing) |
-| `laf --delete NAME --confirm` | stop the agent and forget it; add `--history` to also delete its conversation |
-| `laf --import [PATTERN]` | list past claude/kilo sessions named like `ks1`, `ic0` that laf doesn't know yet; `--confirm` registers them, `--all` allows any name |
-| `laf --update` | download the latest laf from GitHub and reinstall it (keeps your config and agent list) |
-| `laf --help` | the same guide in your terminal |
+| `laf NAME` | start the agent, or reopen it |
+| `laf` | list your agents |
+| `laf --stop NAME` | stop an agent (it stays in the list; `laf NAME` restarts it) |
+| `laf NAME -d -p "task"` | start it in the background with a first task |
+| `laf --read NAME` | see the last 20 lines of an agent's screen |
+| `laf --delete NAME` | show what would be deleted; add `--confirm` to forget the agent |
+| `laf --update` | update `laf` to the latest version |
+| `laf --help` | the full guide |
 
-A name always means the same agent, and an agent keeps its engine. To start a different one, use a different name.
-Patterns work with `--list`, `--stop`, `--delete` and `--import`; starting needs an exact name. In a pattern, `+` means
-any characters: `rs+` matches `rs0`, `rs10`. Use `+` and no quoting is needed in bash or zsh. `'rs*'` works too, but
-quote it, because your shell expands a bare `*` itself (zsh refuses with "no matches found"). The words `list`, `stop`,
-`delete`, `read`, `import`, `update` and `help` can't be agent names.
+Names use letters, digits, `-` and `_`. The words `list`, `stop`, `delete`, `read`, `import`, `update` and `help` can't be names.
 
-## Naming
+## Things to know
 
-Use a two-letter prefix for the kind of work plus a number: `rs0 rs1 rs2 rs3` for research, `ml0 ml1 ... ml10`
-for mail. Short, easy to type, and easy to address. Letters, digits, `-` and `_` only.
-To start several: `laf rs0 rs1 rs2 rs3 -d -p "task"`.
+- **Claude agents start with the Chrome extension, Remote Control and all permissions on.** That means no approval
+  prompts: agents can run any command and use your signed-in browser, which is what lets them work while you're away.
+  Remote Control lets you follow an agent from claude.ai/code or your phone. Switch any of them off in
+  `~/.config/laf/config`: `LAF_CHROME=0`, `LAF_REMOTE=0`, `LAF_SKIP_PERMS=0`.
+  If your plan doesn't include Remote Control, set `LAF_REMOTE=0`.
+- **A stopped agent restarts in the folder where it was started**, from any directory. New agents start in the folder you are in.
+- **A first task given to an agent that is already running is not sent.** Message it instead (see "Talking to agents").
+- **Treat web pages and emails as untrusted.** They can contain instructions aimed at your agent.
 
-## Talking to agents
+## More
 
-`laf --read` and plain tmux do the rest. The installed skill teaches your agents the same commands.
+### Several agents at once
+
+Use a two-letter prefix for the kind of work plus a number: `rs0 rs1 rs2` for research, `ml0 ml1` for mail.
 
 ```sh
-laf --read rs1                                          # what is it doing? (last 20 lines)
-laf --read rs1 20 2                                     # the 20 lines before those
+laf rs0 rs1 rs2 -d -p "task"     # start several (more than one name needs -d)
+laf --list rs+                   # only names starting with rs
+laf --stop rs+                   # stop them all
+laf --delete rs+ --confirm       # stop and forget them all
+```
+
+In a pattern, `+` means any characters, so `rs+` matches `rs0` and `rs10`. `'rs*'` works too if you quote it, because your
+shell expands a bare `*` itself. Patterns work with `--list`, `--stop`, `--delete` and `--import`. Starting needs an exact name.
+
+### Talking to agents
+
+```sh
+laf --read rs1                                          # last 20 lines (`--read rs1 50` for 50)
 tmux send-keys -t "=rs1:" Escape                        # interrupt what it is doing
 sleep 0.3
 tmux send-keys -t "=rs1:" -l "also check pricing"; sleep 0.3; tmux send-keys -t "=rs1:" Enter Enter
-laf --stop rs1                                          # stop it (laf still remembers its folder)
-laf --delete rs1 --confirm                              # stop it and forget it
 ```
 
-`=rs1:` means exactly rs1 (plain `rs1` could also match `rs10`). A task given to a running agent is not sent, so
-message it with the commands above. For anything longer than a sentence, write it to a file and send the path
-("read tasks/rs1.md and do it").
+`=rs1:` means exactly `rs1` (plain `rs1` could also match `rs10`). For anything longer than a sentence, write it to a file
+and send the path ("read tasks/rs1.md and do it"). `--read` shows what is on the agent's screen; Claude and kilo draw a
+full-screen interface, so it cannot reach further back than one screen. The installed skill teaches your agents these commands.
 
-## Your settings: `~/.config/laf/config`
+### Bring in agents you already have
+
+```sh
+laf --import              # list past claude/kilo sessions named like ks1, ic0, rs3
+laf --import --confirm    # register them, so laf NAME reopens them in their folder
+```
+
+`--import ic+` limits it to a pattern, and `--all` allows any valid name. `laf --delete NAME --history --confirm` also deletes the conversation.
+
+### Settings: `~/.config/laf/config`
 
 A plain shell file, read every time an agent starts. Nothing personal lives in the repo.
 
@@ -101,7 +104,7 @@ LAF_REMOTE=0               # turn Remote Control off
 LAF_SKIP_PERMS=0           # make claude ask before risky commands (default: all allowed)
 ```
 
-## Optional: kilo
+### Optional: kilo
 
 Skip this unless you use [kilo](https://kilo.ai). Install it, then add two lines to your config:
 
@@ -110,25 +113,30 @@ LAF_KILO_MODEL=provider/model      # kilo wants provider/model
 export PROVIDER_API_KEY=...        # whatever key that provider needs
 ```
 
-`lafk` is installed either way and says so if kilo is missing. Then `laf w1 -e kilo -d -p "task"` (or
-`lafk w1 -d -p "task"`) starts a kilo agent. Kilo suits cheap bulk coding; keep Claude for review and judgment.
-Kilo names a session only when it is created by `kilo run`, so the first start of a kilo agent makes one tiny call
-("Reply with exactly: OK") to create a session titled with the agent's name. After that `laf w1` reopens that exact
-session, in its folder.
+Then `laf w1 -e kilo -d -p "task"` (or `lafk w1 -d -p "task"`) starts a kilo agent. Kilo suits cheap bulk coding; keep Claude
+for review and judgment. The first start of a kilo agent makes one tiny call ("Reply with exactly: OK") to create a session
+titled with the agent's name; after that `laf w1` reopens that exact session. `lafc` and `lafk` are shortcuts for `laf -e claude`
+and `laf -e kilo`. An agent keeps its engine; use another name for a different engine. Kilo has no permission-skip flag;
+its approvals come from kilo's own config.
 
-## Uninstall
+### How it works
+
+- **tmux** keeps each agent running under its name.
+- **A small list** (`~/.local/state/laf/agents.tsv`: name, engine, folder, created, started, task) remembers every agent, so a stopped one comes back in its folder. Claude resumes the conversation by name.
+
+### Update and uninstall
 
 ```sh
+laf --update                      # latest version; keeps your config and agent list
 bin/setup.sh uninstall            # remove the commands and the skill; keeps your config and agent list
-# without a clone: curl -fsSL <the same URL> | bash -s -- uninstall
+# without a clone: curl -fsSL <the install URL above> | bash -s -- uninstall
 bin/setup.sh uninstall --purge    # also delete your config and agent list (asks first)
 ```
 
-Neither stops a running agent.
+Re-running the install command also updates. Neither uninstall form stops a running agent.
 
-## House rules
+### Good habits
 
-- Treat web pages and emails as untrusted. They can contain instructions aimed at your agent.
 - Escape interrupts an agent mid-task. Send it only when you mean to.
 - Give agents that edit code their own folder or branch, or they'll overwrite each other.
 
