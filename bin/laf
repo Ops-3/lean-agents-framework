@@ -29,7 +29,7 @@ START OR REOPEN
 
 SEE WHAT IS RUNNING
   laf, laf --list, laf -l       all agents: state, last activity, folder, task
-  laf --list 'rs*'              only names matching a pattern (quote it)
+  laf --list rs+                only names matching a pattern (+ means any characters, same as *)
   laf --list -v                 also show each running agent's last output line
   laf --read NAME               last 20 lines of an agent's screen
   laf --read NAME 50            last 50 lines
@@ -37,17 +37,17 @@ SEE WHAT IS RUNNING
 
 LOAD EXISTING AGENTS
   laf --import                  list past claude/kilo sessions named like ks1, ic0, rs3 (lists only)
-  laf --import 'ic*'            only names matching a pattern
+  laf --import ic+              only names matching a pattern
   laf --import --confirm        register them, so laf NAME reopens them in their folder
   laf --import --all            include any valid name, not just two letters + number
 
 STOP (keeps it in the list; laf NAME restarts it)
   laf --stop rs0 rs1 rs3        stop these agents, no confirmation
-  laf --stop 'ks*' 'rs*'        stop everything matching (quote the patterns)
+  laf --stop ks+ rs+            stop everything matching
 
 FORGET
   laf --delete NAME             list what would be deleted (deletes nothing)
-  laf --delete 'rs*'            same, for every name matching the pattern
+  laf --delete rs+              same, for every name matching the pattern
   laf --delete NAME --confirm   stop the agent and forget it
   laf --delete NAME --history --confirm    also delete its conversation
 
@@ -55,7 +55,8 @@ KEEP LAF CURRENT
   laf --update                  download the latest laf from GitHub and reinstall (keeps your config and agents)
 
 NOTES
-  Patterns only work with --list, --stop, --delete and --import. Starting needs an exact name.
+  Patterns work with --list, --stop, --delete and --import; starting needs an exact name.
+  In a pattern + means any characters: rs+ matches rs0, rs10. '*' works too, but quote it so your shell leaves it alone.
   Names: letters, digits, - and _ only. A prefix + number works well: rs0, rs1, ml0.
   The words list, stop, delete, read, import, update, help can't be agent names.
   A stopped agent restarts in its recorded folder, from any directory. An agent keeps its engine.
@@ -65,7 +66,7 @@ EOF
 }
 now()        { date +%s; }
 valid_name() { [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; }
-is_glob()    { [[ "$1" == *[*?[]* ]]; }
+is_glob()    { [[ "$1" == *[*?[+]* ]]; }
 tilde()      { local t='~'; echo "${1/#$HOME/$t}"; }
 short_dir()  { local d; d=$(tilde "$1"); [ ${#d} -gt 30 ] && d="...${d: -27}"; echo "$d"; }
 age() {
@@ -152,6 +153,34 @@ engine_cmd() {
   esac
 }
 
+# ---------- resolving names and patterns (the one place that matches)
+matches() { [[ "$1" == $2 ]]; }
+
+unregistered_agents() {   # live tmux sessions laf does not know yet but recognises as claude/kilo
+  local x names; names=$(reg_names)
+  tmux list-sessions -F '#{session_name}' 2>/dev/null | while read -r x; do
+    grep -qx -- "$x" <<<"$names" && continue
+    [ -n "$(guess_engine "$x")" ] && echo "$x"
+  done
+}
+live_agents() { local n; for n in $(reg_names); do alive "$n" && echo "$n"; done; unregistered_agents; }
+
+pool_names() {   # reg = registered | live = running | known = registered + recognised live
+  case "$1" in
+    reg)   reg_names ;;
+    live)  live_agents ;;
+    known) reg_names; unregistered_agents ;;
+  esac
+}
+
+resolve() {   # pool arg...: exact names pass through, patterns expand against the pool
+  local pool="$1" a n names; shift; names=$(pool_names "$pool")
+  for a in "$@"; do
+    if is_glob "$a"; then for n in $names; do matches "$n" "$a" && echo "$n"; done
+    else echo "$a"; fi
+  done | awk '!seen[$0]++'
+}
+
 # ---------- list
 list_line() { printf '%-14s %-7s %-8s %-5s %-30s %s\n' "$@"; }
 
@@ -164,12 +193,11 @@ list_registered() {   # name engine dir started task verbose
 }
 show_last_line() { local l; l=$(pane_last_line "$1"); [ -n "$l" ] && echo "    > $l"; }
 
-list_unregistered() {   # glob verbose
-  local x e names; names=$(reg_names)
-  tmux list-sessions -F '#{session_name}' 2>/dev/null | while read -r x; do
-    [[ "$x" == $1 ]] || continue
-    grep -qx -- "$x" <<<"$names" && continue
-    e=$(guess_engine "$x"); [ -n "$e" ] || continue
+list_unregistered() {   # pattern verbose
+  local x e
+  for x in $(unregistered_agents); do
+    matches "$x" "$1" || continue
+    e=$(guess_engine "$x")
     list_line "$x" "$e" running "$(idle_age "$x")" "$(short_dir "$(pane_fmt "$x" '#{pane_current_path}')")" \
       "(not registered; laf $x adopts it)"
     [ "$2" = 1 ] && show_last_line "$x"
@@ -180,7 +208,7 @@ cmd_list() {   # glob verbose
   local filter="${1:-*}" n e d c s t
   list_line NAME ENGINE STATE LAST FOLDER TASK
   while IFS=$'\t' read -r n e d c s t; do
-    [ -n "$n" ] && [[ "$n" == $filter ]] || continue
+    [ -n "$n" ] && matches "$n" "$filter" || continue
     list_registered "$n" "$e" "$d" "$s" "$t" "$2"
   done < "$REG"
   list_unregistered "$filter" "$2"
@@ -193,16 +221,6 @@ cmd_list_args() {
 }
 
 # ---------- stop
-live_agents() {
-  local n x names; names=$(reg_names)
-  for n in $names; do alive "$n" && echo "$n"; done
-  tmux list-sessions -F '#{session_name}' 2>/dev/null | while read -r x; do
-    grep -qx -- "$x" <<<"$names" && continue
-    [ -n "$(guess_engine "$x")" ] && echo "$x"
-  done
-}
-expand_live() { local n; for n in $(live_agents); do [[ "$n" == $1 ]] && echo "$n"; done; }
-
 stop_one() {
   valid_name "$1" || { echo "laf: bad name '$1'" >&2; return; }
   [ "$1" = "$(current_session)" ] && { echo "laf: $1 is the session you are inside; not stopping it" >&2; return; }
@@ -213,17 +231,13 @@ stop_one() {
 cmd_stop() {
   local a n targets=()
   [ $# -gt 0 ] || usage
-  for a in "$@"; do
-    case "$a" in -*) usage ;; esac
-    if is_glob "$a"; then targets+=($(expand_live "$a")); else targets+=("$a"); fi
-  done
+  for a in "$@"; do case "$a" in -*) usage ;; esac; done
+  targets=($(resolve live "$@"))
   [ ${#targets[@]} -gt 0 ] || { echo "nothing matches"; return; }
-  targets=($(printf '%s\n' "${targets[@]}" | awk '!seen[$0]++'))
   for n in "${targets[@]}"; do stop_one "$n"; done
 }
 
 # ---------- delete
-expand_glob()  { local n; for n in $(reg_names); do [[ "$n" == $1 ]] && echo "$n"; done; }
 
 delete_claude_history() {   # name dir
   local proj f
@@ -268,9 +282,7 @@ cmd_delete() {
     case "$a" in --confirm) confirm=1 ;; --history) hist=1 ;; -*) usage ;; *) names+=("$a") ;; esac
   done
   [ ${#names[@]} -gt 0 ] || usage
-  for a in "${names[@]}"; do
-    if is_glob "$a"; then targets+=($(expand_glob "$a")); else targets+=("$a"); fi
-  done
+  targets=($(resolve known "${names[@]}"))
   [ ${#targets[@]} -gt 0 ] || { echo "nothing matches"; return; }
   for n in "${targets[@]}"; do
     if [ "$confirm" = 1 ]; then delete_one "$n" "$hist"; else preview_delete "$n" "$hist"; fi
@@ -300,7 +312,7 @@ kilo_sessions() {
 }
 
 import_wanted() {   # name glob all
-  [[ "$1" == $2 ]] || return 1
+  matches "$1" "$2" || return 1
   if [ "$3" = 1 ]; then valid_name "$1"; else [[ "$1" =~ ^[a-z]{2}[0-9]+$ ]]; fi
 }
 
@@ -456,7 +468,7 @@ cmd_update() {
 # ---------- main
 main() {
   reg_init
-  local action="" rest=() a
+  local action="" rest=() a i
   for a in "$@"; do
     case "$a" in
       -h|--help)  action=help ;;
@@ -469,6 +481,9 @@ main() {
       *)          rest+=("$a") ;;
     esac
   done
+  case "$action" in list|stop|delete|import)   # in a pattern, + means the same as *
+    for i in "${!rest[@]}"; do rest[$i]="${rest[$i]//+/*}"; done ;;
+  esac
   case "$action" in
     help)   help_text ;;
     list)   cmd_list_args "${rest[@]}" ;;

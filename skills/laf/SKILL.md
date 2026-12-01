@@ -14,7 +14,7 @@ A plain word is an agent name; everything else is a flag.
 Several at once: `laf rs1 rs2 rs3 -d -p "task"`. Add `-e kilo` for cheap bulk work; keep claude (the default) for review and judgment.
 The task is delivered when the worker starts or restarts. If it is already running the task is NOT sent: message it instead.
 
-**See who is running:** `laf` (or `laf --list 'rs*' -v` for one group, with each agent's last output line)
+**See who is running:** `laf` lists everything. `laf --list rs+ -v` shows one group (`+` means any characters) with each agent's last output line.
 
 **Check progress:** `laf --read rs1` (last 20 lines; `laf --read rs1 50` for 50; `laf --read rs1 20 2` for the 20 before those). If it says the worker is not running, start it with `laf rs1 -d`.
 For raw tmux commands use `-t "=rs1:"`: it means exactly rs1 (plain `rs1` could also match `rs10`).

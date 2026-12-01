@@ -50,19 +50,20 @@ For browser use, install the Claude extension in each Chrome profile you want ag
 | `--here` | re-record the agent's folder as the current one |
 | `laf rs0 rs1 rs2 -d -p "task"` | start several at once |
 | `lafc`, `lafk` | same as `laf -e claude` / `laf -e kilo` |
-| `laf`, `laf --list [GLOB] [-v]`, `laf -l` | list agents: state, last activity, folder, task (`-v` adds the last output line) |
+| `laf`, `laf --list [PATTERN] [-v]`, `laf -l` | list agents: state, last activity, folder, task (`-v` adds the last output line) |
 | `laf --read NAME [LINES] [PAGE]` | the last 20 lines of an agent's screen; `--read rs1 50` for 50, `--read rs1 20 2` for the 20 before those |
-| `laf --stop rs0 rs1`, `laf --stop 'ks*' 'rs*'` | stop agents (no confirmation); they stay in the list and `laf NAME` restarts them |
-| `laf --delete NAME` or `'rs*'` | list what would be deleted (deletes nothing) |
+| `laf --stop rs0 rs1`, `laf --stop ks+ rs+` | stop agents (no confirmation); they stay in the list and `laf NAME` restarts them |
+| `laf --delete NAME` or `rs+` | list what would be deleted (deletes nothing) |
 | `laf --delete NAME --confirm` | stop the agent and forget it; add `--history` to also delete its conversation |
-| `laf --import [GLOB]` | list past claude/kilo sessions named like `ks1`, `ic0` that laf doesn't know yet; `--confirm` registers them, `--all` allows any name |
+| `laf --import [PATTERN]` | list past claude/kilo sessions named like `ks1`, `ic0` that laf doesn't know yet; `--confirm` registers them, `--all` allows any name |
 | `laf --update` | download the latest laf from GitHub and reinstall it (keeps your config and agent list) |
 | `laf --help` | the same guide in your terminal |
 
 A name always means the same agent, and an agent keeps its engine. To start a different one, use a different name.
-Patterns (`'rs*'`) only work with `--list`, `--stop`, `--delete` and `--import`; starting needs an exact name. Quote
-patterns so your shell doesn't expand them. The words `list`, `stop`, `delete`, `read`, `import`, `update` and `help`
-can't be agent names.
+Patterns work with `--list`, `--stop`, `--delete` and `--import`; starting needs an exact name. In a pattern, `+` means
+any characters: `rs+` matches `rs0`, `rs10`. Use `+` and no quoting is needed in bash or zsh. `'rs*'` works too, but
+quote it, because your shell expands a bare `*` itself (zsh refuses with "no matches found"). The words `list`, `stop`,
+`delete`, `read`, `import`, `update` and `help` can't be agent names.
 
 ## Naming
 
