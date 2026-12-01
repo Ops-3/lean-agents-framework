@@ -46,7 +46,7 @@ Names use letters, digits, `-` and `_`. The words `list`, `stop`, `delete`, `rea
 
 - **Claude agents start with the Chrome extension, Remote Control and all permissions on.** That means no approval
   prompts: agents can run any command and use your signed-in browser, which is what lets them work while you're away.
-  Remote Control lets you follow an agent from claude.ai/code or your phone. Switch any of them off in
+  Remote Control lets you follow an agent from claude.ai/code or your phone, listed under the agent's own name. Switch any of them off in
   `~/.config/laf/config`: `LAF_CHROME=0`, `LAF_REMOTE=0`, `LAF_SKIP_PERMS=0`.
   If your plan doesn't include Remote Control, set `LAF_REMOTE=0`.
 - **A stopped agent restarts in the folder where it was started**, from any directory. New agents start in the folder you are in.

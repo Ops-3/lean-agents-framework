@@ -125,7 +125,7 @@ claude_session_for() {   # name dir: uuid of the newest session titled exactly N
 claude_cmd() {   # name dir prompt: resume the session if it exists, else start one with that name (never open the picker)
   local f="" pq sid; pq="${3:+ $(printf %q "$3")}"
   [ "${LAF_CHROME:-1}" != 0 ] && f="$f --chrome"
-  [ "${LAF_REMOTE:-1}" != 0 ] && f="$f --remote-control"
+  [ "${LAF_REMOTE:-1}" != 0 ] && f="$f --remote-control $(printf %q "$1")"   # named, so it shows up as the agent in claude.ai/code
   [ "${LAF_SKIP_PERMS:-1}" != 0 ] && f="$f --dangerously-skip-permissions"
   [ -n "$LAF_CLAUDE_MODEL" ] && f="$f --model $(printf %q "$LAF_CLAUDE_MODEL")"
   sid=$(claude_session_for "$1" "$2")
