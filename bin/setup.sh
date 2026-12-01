@@ -3,13 +3,24 @@
 #   setup.sh                    install laf, lafc, lafk, the skill, a starter config
 #   setup.sh uninstall          remove the commands and the skill; keep your config and agent list
 #   setup.sh uninstall --purge  also delete your config and agent list (asks first)
+# Also works as: curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash
+#   (more args: ... | bash -s -- uninstall). Safe to re-run: it updates laf and keeps your config.
 # Never stops a running agent.
 src="$0"
 while [ -L "$src" ]; do
   t=$(readlink "$src"); case "$t" in /*) src="$t" ;; *) src="$(dirname "$src")/$t" ;; esac
 done
 here="$(cd "$(dirname "$src")" && pwd)"
-[ -f "$here/laf" ] || { echo "setup: cannot find laf next to setup.sh ($here)" >&2; exit 1; }
+TARBALL="${LAF_TARBALL:-https://github.com/shekhar7x/lean-agents-framework/archive/refs/heads/main.tar.gz}"
+
+bootstrap() {   # run via `curl ... | bash`: fetch the repo, then run its setup.sh
+  command -v curl >/dev/null && command -v tar >/dev/null || { echo "setup: curl and tar are required" >&2; exit 1; }
+  local tmp; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  echo "downloading laf..."
+  curl -fsSL "$TARBALL" | tar -xz -C "$tmp" --strip-components=1 || { echo "setup: download failed" >&2; exit 1; }
+  bash "$tmp/bin/setup.sh" "$@"; exit $?
+}
+[ -f "$here/laf" ] && [ -f "$here/../skills/laf/SKILL.md" ] || bootstrap "$@"
 BIN="$HOME/.local/bin"; SKILL="$HOME/.claude/skills/laf"
 CFG="${LAF_CONFIG:-$HOME/.config/laf/config}"
 REG="${LAF_STATE:-$HOME/.local/state/laf}/agents.tsv"
@@ -53,7 +64,8 @@ CFGEOF
     rm -f "$BIN/laf" "$BIN/lafc" "$BIN/lafk"; rm -rf "$SKILL"
     if [ "$2" = "--purge" ]; then
       echo "removed commands and skill"
-      printf 'also delete %s and the agent list? [y/N] ' "$CFG"; read -r a
+      printf 'also delete %s and the agent list? [y/N] ' "$CFG"
+      if [ -t 0 ]; then read -r a; else read -r a </dev/tty 2>/dev/null || a=""; fi
       case "$a" in y|Y) rm -f "$CFG" "$REG"; echo "purged" ;; *) echo "kept config and agent list" ;; esac
     else
       echo "removed commands and skill; kept $CFG and the agent list"

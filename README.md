@@ -13,9 +13,12 @@ laf -a                                # list agents: name, engine, running/stopp
 You need `tmux`, bash and [Claude Code](https://claude.com/claude-code).
 
 ```sh
-git clone https://github.com/shekhar7x/lean-agents-framework
-cd lean-agents-framework && bin/setup.sh
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash
 ```
+
+It is safe to run again. Running it again, or `laf update`, downloads the latest version, reinstalls it and keeps
+your config and agent list. Prefer to read it first? `git clone https://github.com/shekhar7x/lean-agents-framework`,
+then `bin/setup.sh` does the same.
 
 This puts `laf`, `lafc` and `lafk` in `~/.local/bin` (make sure that folder is on your PATH), adds a Claude skill so
 your agents know how to use `laf`, and creates a starter config at `~/.config/laf/config`.
@@ -48,6 +51,8 @@ For browser use, install the Claude extension in each Chrome profile you want ag
 | `laf delete NAME` or `'rs*'` | list what would be deleted (deletes nothing) |
 | `laf delete NAME --confirm` | stop the agent and forget it; add `--history` to also delete its conversation |
 | `laf import [GLOB]` | list past claude/kilo sessions named like `ks1`, `ic0` that laf doesn't know yet; `--confirm` registers them, `--all` allows any name |
+| `laf read NAME [LINES] [PAGE]` | the last 20 lines of an agent's screen; `laf read rs1 50` for 50, `laf read rs1 20 2` for the 20 before those |
+| `laf update` | download the latest laf from GitHub and reinstall it (keeps your config and agent list) |
 | `laf --help`, `laf ls` | help; `ls` is the same as `list` |
 | `lafc`, `lafk` | same as `laf -e claude` / `laf -e kilo` |
 
@@ -64,7 +69,8 @@ To start several: `for i in 0 1 2 3; do laf -a rs$i -d "task"; done`.
 Plain tmux does the rest. The installed skill teaches your agents the same commands.
 
 ```sh
-tmux capture-pane -p -t "=rs1:" | tail -20              # what is it doing?
+laf read rs1                                            # what is it doing? (last 20 lines)
+laf read rs1 20 2                                       # the 20 lines before those
 tmux send-keys -t "=rs1:" Escape                        # interrupt what it is doing
 sleep 0.3
 tmux send-keys -t "=rs1:" -l "also check pricing"; sleep 0.3; tmux send-keys -t "=rs1:" Enter Enter
@@ -107,6 +113,7 @@ create a session titled with the agent's name. After that `laf -a w1` reopens th
 
 ```sh
 bin/setup.sh uninstall            # remove the commands and the skill; keeps your config and agent list
+# without a clone: curl -fsSL <the same URL> | bash -s -- uninstall
 bin/setup.sh uninstall --purge    # also delete your config and agent list (asks first)
 ```
 

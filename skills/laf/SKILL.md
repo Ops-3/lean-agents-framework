@@ -14,8 +14,8 @@ The task is delivered when the worker starts or restarts. If it is already runni
 
 **See who is running:** `laf list` (or `laf list 'rs*' -v` for one group, with each agent's last output line)
 
-**Check progress:** `tmux capture-pane -p -t "=rs1:" | tail -20`
-(`=rs1:` means exactly rs1; plain `rs1` could also match `rs10`.) If it says "can't find pane" the worker is not running: start it with `laf -a rs1 -d`.
+**Check progress:** `laf read rs1` (last 20 lines; `laf read rs1 50` for 50; `laf read rs1 20 2` for the 20 before those). If it says the worker is not running, start it with `laf -a rs1 -d`.
+For raw tmux commands use `-t "=rs1:"`: it means exactly rs1 (plain `rs1` could also match `rs10`).
 
 **Send a message** (this interrupts whatever the worker is doing; run these in order):
 ```

@@ -7,6 +7,7 @@
 #   lafc / lafk                     laf -e claude / laf -e kilo
 
 CFG="${LAF_CONFIG:-$HOME/.config/laf/config}"
+INSTALL_URL="${LAF_INSTALL_URL:-https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh}"
 REG="${LAF_STATE:-$HOME/.local/state/laf}/agents.tsv"   # name engine dir created started task
 [ -f "$CFG" ] && . "$CFG"
 case "$(basename "$0")" in lafc) alias_e=claude ;; lafk) alias_e=kilo ;; *) alias_e="" ;; esac
@@ -29,6 +30,9 @@ SEE WHAT IS RUNNING
   laf list 'rs*'                only names matching a pattern
   laf list -v                   also show each running agent's last output line
   laf ls, laf -a                same as laf list
+  laf read NAME                 last 20 lines of an agent's screen (like tmux capture-pane | tail -20)
+  laf read NAME 50              last 50 lines
+  laf read NAME 20 2            page 2: the 20 lines before the last 20
 
 LOAD EXISTING AGENTS
   laf import                    list past claude/kilo sessions named like ks1, ic0, rs3 (lists only)
@@ -45,6 +49,9 @@ FORGET
   laf delete 'rs*'              same, for every name matching the pattern
   laf delete NAME --confirm     stop the agent and forget it
   laf delete NAME --history --confirm    also delete its conversation
+
+KEEP LAF CURRENT
+  laf update                    download the latest laf from GitHub and reinstall (keeps your config and agents)
 
 NOTES
   A stopped agent restarts in its recorded folder, from any directory.
@@ -391,6 +398,36 @@ cmd_attach() {
   open_agent "$n"
 }
 
+# ---------- read
+pane_text() {   # whole scrollback, trailing blank lines removed
+  tmux capture-pane -p -J -S -10000 -t "=$1:" 2>/dev/null | awk '
+    { l[NR] = $0 }
+    END { n = NR; while (n > 0 && l[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print l[i] }'
+}
+
+cmd_read() {   # name [lines=20] [page=1]; page 1 is the newest lines
+  local name="$1" n="${2:-20}" page="${3:-1}" text total end start more=""
+  valid_name "$name" || usage
+  [[ "$n" =~ ^[0-9]+$ && "$page" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ] && [ "$page" -gt 0 ] ||
+    { echo "laf: lines and page must be positive numbers" >&2; exit 2; }
+  alive "$name" || { echo "laf: $name is not running" >&2; exit 1; }
+  text=$(pane_text "$name"); [ -n "$text" ] || { echo "(no output yet)"; return; }
+  total=$(printf '%s\n' "$text" | grep -c '')
+  end=$(( total - (page - 1) * n ))
+  [ "$end" -ge 1 ] || { echo "no more output ($name has $total lines)"; return; }
+  start=$(( end - n + 1 )); [ "$start" -ge 1 ] || start=1
+  printf '%s\n' "$text" | sed -n "${start},${end}p"
+  [ "$start" -gt 1 ] && more="; older: laf read $name $n $((page + 1))"
+  echo "--- $name lines $start-$end of $total$more"
+}
+
+# ---------- update
+cmd_update() {
+  command -v curl >/dev/null || { echo "laf: curl is required to update" >&2; exit 1; }
+  echo "updating laf from GitHub..."
+  curl -fsSL "$INSTALL_URL" | bash
+}
+
 # ---------- main
 main() {
   reg_init
@@ -398,6 +435,8 @@ main() {
     ""|-h|--help|help) help_text ;;
     list|ls) shift; cmd_list_args "$@" ;;
     import) shift; cmd_import "$@" ;;
+    update) cmd_update ;;
+    read)   shift; cmd_read "$@" ;;
     stop)   shift; cmd_stop "$@" ;;
     delete) shift; cmd_delete "$@" ;;
     -a)     shift; if [ -z "$1" ]; then cmd_list "" 0; else cmd_attach "$@"; fi ;;
