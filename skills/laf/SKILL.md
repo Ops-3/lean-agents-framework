@@ -1,0 +1,32 @@
+---
+name: laf
+description: Start, watch and talk to other coding agents that run in tmux with the laf command. Use when asked to spin up, run in the background, split work across, or check on other agents (names like rs0..rs3, ml0..ml10).
+---
+
+# laf: agents in tmux
+
+**Names:** two-letter prefix for the kind of work + a number: `rs0 rs1 rs2` research, `ml0 ml1` mail. Letters, digits, `-` and `_` only. Run `laf list` first so you don't reuse a number that is taken. A name stays bound to its engine.
+
+**Start a worker** (in the background, in the current folder):
+`laf -a rs1 -d "the task, one sentence, or: read tasks/rs1.md and do it"`
+Add `-e kilo` for cheap bulk work. Keep claude (the default) for review and judgment.
+The task is delivered when the worker starts or restarts. If it is already running the task is NOT sent: message it instead.
+
+**See who is running:** `laf list` (or `laf list 'rs*' -v` for one group, with each agent's last output line)
+
+**Check progress:** `tmux capture-pane -p -t "=rs1:" | tail -20`
+(`=rs1:` means exactly rs1; plain `rs1` could also match `rs10`.) If it says "can't find pane" the worker is not running: start it with `laf -a rs1 -d`.
+
+**Send a message** (this interrupts whatever the worker is doing; run these in order):
+```
+tmux send-keys -t "=rs1:" Escape
+sleep 0.3
+tmux send-keys -t "=rs1:" -l "your message"
+sleep 0.3
+tmux send-keys -t "=rs1:" Enter Enter
+```
+Escape interrupts, a pause lets it register, the text goes in, then after 300 ms two Enters submit it. For anything longer than a sentence, write it to a file and send "read <path> and do it".
+
+**Stop a worker:** `laf stop rs1` (or several: `laf stop rs1 rs2`). Only stop workers you started; `laf -a rs1 -d` restarts it in the same folder.
+
+Models, Chrome and other settings live in `~/.config/laf/config`; don't change them for other agents. Give workers that edit code their own folder or branch.
