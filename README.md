@@ -123,16 +123,31 @@ its approvals come from kilo's own config.
 - **tmux** keeps each agent running under its name.
 - **A small list** (`~/.local/state/laf/agents.tsv`: name, engine, folder, created, started, task) remembers every agent, so a stopped one comes back in its folder. Claude resumes the conversation by name.
 
-### Update and uninstall
+### Update
 
 ```sh
-laf --update                                                            # latest version; keeps your config and agent list
-curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall           # remove laf; keeps your config and agent list
-curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall --purge   # remove laf and also your config and agent list (asks first)
+laf --update
 ```
 
-Re-running the install command also updates. With a clone, `bin/setup.sh uninstall` and `bin/setup.sh uninstall --purge`
-do the same. Neither stops a running agent.
+Installs the latest version and keeps your config and agent list. Running the install command again does the same.
+
+### Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall
+```
+
+Removes `laf` and its skill. Keeps your config and agent list, so a later install picks up where you left off.
+
+### Uninstall and delete everything
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall --purge
+```
+
+Removes `laf` and also deletes your config and agent list. It asks "[y/N]" first.
+
+With a clone, `bin/setup.sh uninstall` and `bin/setup.sh uninstall --purge` do the same. None of these stop a running agent.
 
 ### Good habits
 
