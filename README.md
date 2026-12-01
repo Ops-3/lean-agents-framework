@@ -126,13 +126,13 @@ its approvals come from kilo's own config.
 ### Update and uninstall
 
 ```sh
-laf --update                      # latest version; keeps your config and agent list
-bin/setup.sh uninstall            # remove the commands and the skill; keeps your config and agent list
-# without a clone: curl -fsSL <the install URL above> | bash -s -- uninstall
-bin/setup.sh uninstall --purge    # also delete your config and agent list (asks first)
+laf --update                                                            # latest version; keeps your config and agent list
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall           # remove laf; keeps your config and agent list
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall --purge   # remove laf and also your config and agent list (asks first)
 ```
 
-Re-running the install command also updates. Neither uninstall form stops a running agent.
+Re-running the install command also updates. With a clone, `bin/setup.sh uninstall` and `bin/setup.sh uninstall --purge`
+do the same. Neither stops a running agent.
 
 ### Good habits
 
