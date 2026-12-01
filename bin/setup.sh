@@ -57,7 +57,7 @@ CFGEOF
     echo "installed: $cmds in $BIN (found:$found)"
     echo "config: $CFG"
     case ":$PATH:" in *":$BIN:"*) ;; *) echo "add $BIN to your PATH" ;; esac
-    echo "try: laf -a hello"
+    echo "try: laf hello"
     echo "Browser use: install the Claude extension in each Chrome profile you want agents to use." ;;
   uninstall)
     r=$(running); [ -n "$r" ] && echo "note: still running (not stopped): $(echo $r)"

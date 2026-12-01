@@ -1,10 +1,9 @@
 #!/bin/bash
 # laf: coding agents that stay alive in tmux.
-#   laf -a                          list agents
-#   laf -a NAME [-e claude|kilo] [-d] [--here] [PROMPT]
-#   laf list [GLOB] [-v]
-#   laf delete NAME|GLOB [--history] [--confirm]   (without --confirm it only lists)
-#   lafc / lafk                     laf -e claude / laf -e kilo
+#   laf NAME [-e claude|kilo] [-d] [--here] [-p PROMPT]      start or reattach (several names need -d)
+#   laf --list [GLOB] [-v]      laf --read NAME [LINES] [PAGE]      laf --import [GLOB] [--confirm]
+#   laf --stop NAME|GLOB...     laf --delete NAME|GLOB... [--history] [--confirm]     laf --update
+#   lafc / lafk                 laf -e claude / laf -e kilo
 
 CFG="${LAF_CONFIG:-$HOME/.config/laf/config}"
 INSTALL_URL="${LAF_INSTALL_URL:-https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh}"
@@ -17,46 +16,49 @@ usage() { echo "laf: unknown usage. Run 'laf --help' for the commands." >&2; exi
 help_text() {
   cat <<'EOF'
 laf: coding agents that stay alive in tmux, reopen from anywhere, in the right folder.
+A plain word is always an agent name. Everything else is a flag.
 
 START OR REOPEN
-  laf -a NAME [PROMPT]          start agent NAME, or reattach if it already exists
-  laf -a NAME -d [PROMPT]       same, but start it in the background (no attach)
-  laf -a NAME -e kilo           pick the engine for a new agent: claude (default) or kilo
-  laf -a NAME --here            re-record NAME's folder as the current folder
+  laf NAME                      start agent NAME, or reattach if it already exists
+  laf NAME -d                   same, but in the background (no attach)
+  laf NAME -d -p "task"         ... and give it a first task (--prompt)
+  laf rs0 rs1 rs2 -d -p "task"  start several at once (more than one name needs -d)
+  laf NAME -e kilo              pick the engine for a new agent: claude (default) or kilo
+  laf NAME --here               re-record NAME's folder as the current folder
   lafc / lafk                   shortcuts for -e claude / -e kilo
 
 SEE WHAT IS RUNNING
-  laf list                      all agents: state, last activity, folder, task
-  laf list 'rs*'                only names matching a pattern
-  laf list -v                   also show each running agent's last output line
-  laf ls, laf -a                same as laf list
-  laf read NAME                 last 20 lines of an agent's screen (like tmux capture-pane | tail -20)
-  laf read NAME 50              last 50 lines
-  laf read NAME 20 2            page 2: the 20 lines before the last 20
+  laf, laf --list, laf -l       all agents: state, last activity, folder, task
+  laf --list 'rs*'              only names matching a pattern (quote it)
+  laf --list -v                 also show each running agent's last output line
+  laf --read NAME               last 20 lines of an agent's screen
+  laf --read NAME 50            last 50 lines
+  laf --read NAME 20 2          page 2: the 20 lines before the last 20
 
 LOAD EXISTING AGENTS
-  laf import                    list past claude/kilo sessions named like ks1, ic0, rs3 (lists only)
-  laf import 'ic*'              only names matching a pattern
-  laf import --confirm          register them, so laf -a NAME reopens them in their folder
-  laf import --all              include any valid name, not just two letters + number
+  laf --import                  list past claude/kilo sessions named like ks1, ic0, rs3 (lists only)
+  laf --import 'ic*'            only names matching a pattern
+  laf --import --confirm        register them, so laf NAME reopens them in their folder
+  laf --import --all            include any valid name, not just two letters + number
 
-STOP (keeps it in the list; laf -a NAME restarts it)
-  laf stop rs0 rs1 rs3          stop these agents, no confirmation
-  laf stop 'ks*' 'rs*'          stop everything matching (quote the patterns)
+STOP (keeps it in the list; laf NAME restarts it)
+  laf --stop rs0 rs1 rs3        stop these agents, no confirmation
+  laf --stop 'ks*' 'rs*'        stop everything matching (quote the patterns)
 
 FORGET
-  laf delete NAME               list what would be deleted (deletes nothing)
-  laf delete 'rs*'              same, for every name matching the pattern
-  laf delete NAME --confirm     stop the agent and forget it
-  laf delete NAME --history --confirm    also delete its conversation
+  laf --delete NAME             list what would be deleted (deletes nothing)
+  laf --delete 'rs*'            same, for every name matching the pattern
+  laf --delete NAME --confirm   stop the agent and forget it
+  laf --delete NAME --history --confirm    also delete its conversation
 
 KEEP LAF CURRENT
-  laf update                    download the latest laf from GitHub and reinstall (keeps your config and agents)
+  laf --update                  download the latest laf from GitHub and reinstall (keeps your config and agents)
 
 NOTES
-  A stopped agent restarts in its recorded folder, from any directory.
-  An agent keeps its engine; use another name for a different engine.
+  Patterns only work with --list, --stop, --delete and --import. Starting needs an exact name.
   Names: letters, digits, - and _ only. A prefix + number works well: rs0, rs1, ml0.
+  The words list, stop, delete, read, import, update, help can't be agent names.
+  A stopped agent restarts in its recorded folder, from any directory. An agent keeps its engine.
   Claude agents start with Chrome, Remote Control and ALL permissions allowed (no approval prompts).
   Settings (models, keys, turn any of those off with LAF_CHROME=0, LAF_REMOTE=0, LAF_SKIP_PERMS=0): ~/.config/laf/config
 EOF
@@ -90,10 +92,15 @@ pane_processes() {   # command lines of everything running under the pane (porta
     { c = $0; sub(/^ *[0-9]+ +[0-9]+ +/, "", c); par[$1] = $2; line[$1] = c }
     END { for (p in line) { q = p; while (q != "" && q != 0) { if (q == root) { print line[p]; break } q = par[q] } } }'
 }
-guess_engine() {
-  local procs; procs="$(pane_fmt "$1" '#{pane_current_command}')"$'\n'"$(pane_processes "$1")"
+guess_engine() {   # the pane's own program decides first; wrappers like klc.sh are found through their children
+  local procs
+  case "$(pane_fmt "$1" '#{pane_current_command}')" in
+    claude|[0-9]*.[0-9]*.[0-9]*) echo claude; return ;;
+    *kilo*|opencode)             echo kilo; return ;;
+  esac
+  procs=$(pane_processes "$1")
   if   grep -Eq '(^|[ /])\.?kilo( |$)' <<<"$procs"; then echo kilo
-  elif grep -Eq '(^|[ /])claude( |$)|^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$procs"; then echo claude
+  elif grep -Eq '(^|[ /])claude( |$)' <<<"$procs"; then echo claude
   fi
 }
 
@@ -164,7 +171,7 @@ list_unregistered() {   # glob verbose
     grep -qx -- "$x" <<<"$names" && continue
     e=$(guess_engine "$x"); [ -n "$e" ] || continue
     list_line "$x" "$e" running "$(idle_age "$x")" "$(short_dir "$(pane_fmt "$x" '#{pane_current_path}')")" \
-      "(not registered; laf -a $x adopts it)"
+      "(not registered; laf $x adopts it)"
     [ "$2" = 1 ] && show_last_line "$x"
   done
 }
@@ -325,22 +332,35 @@ cmd_import() {
     [ "$confirm" = 1 ] && import_one "$n" "$e" "$d" "$u"
   done <<<"$cands"
   count=$(grep -c . <<<"$cands")
-  [ "$confirm" = 1 ] || echo "$count found. Nothing registered yet: run 'laf import --confirm' to add them."
+  [ "$confirm" = 1 ] || echo "$count found. Nothing registered yet: run 'laf --import --confirm' to add them."
 }
 
 # ---------- attach / start
 load_row() { IFS=$'\t' read -r _ re rd rc rs rt <<<"$(reg_row "$n")"; }
 
-parse_attach_args() {   # sets n e det here p
-  n="$1"; shift; e=""; det=0; here=0; p=""
+parse_start_args() {   # sets names e_arg det here p
+  names=(); e_arg=""; det=0; here=0; p=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      -e)     e="$2"; shift 2 ;;
-      -d)     det=1; shift ;;
-      --here) here=1; shift ;;
-      *)      p="$1"; shift ;;
+      -e)            e_arg="$2"; shift 2 ;;
+      -p|--prompt)   p="$2"; shift 2 ;;
+      -d)            det=1; shift ;;
+      --here)        here=1; shift ;;
+      -a)            shift ;;
+      -*)            echo "laf: unknown option $1 (see laf --help)" >&2; exit 2 ;;
+      *)             names+=("$1"); shift ;;
     esac
   done
+}
+
+check_name() {
+  if is_glob "$1"; then echo "laf: '$1' is a pattern; starting needs an exact name (patterns work with --list, --stop, --delete)" >&2; return 1; fi
+  case "$1" in
+    list|ls|stop|delete|read|import|update|help)
+      echo "laf: '$1' is a command word, not an agent name; commands are flags, e.g. laf --$([ "$1" = ls ] && echo list || echo "$1")" >&2; return 1 ;;
+  esac
+  case "$1" in *[[:space:]]*) echo "laf: '$1' is not a name; give the task with -p \"...\"" >&2; return 1 ;; esac
+  valid_name "$1" || { echo "laf: names may use letters, digits, - and _ only" >&2; return 1; }
 }
 
 adopt_live() {
@@ -387,15 +407,20 @@ note_running() {
   [ -n "$p" ] && echo "laf: $n is already running, so the prompt was not sent (see 'Talking to agents' in the README)" >&2
 }
 
-cmd_attach() {
-  parse_attach_args "$@"
-  valid_name "$n" || { echo "laf: names may use letters, digits, - and _ only" >&2; exit 2; }
-  load_row
+launch_one() {
+  e="$e_arg"; load_row
   if alive "$n" && [ -z "$(reg_row "$n")" ]; then adopt_live; fi
   pick_engine
   if alive "$n"; then note_running; else start_agent; fi
-  [ "$det" = 1 ] && { echo "laf: $n running"; return; }
-  open_agent "$n"
+  if [ "$det" = 1 ]; then echo "laf: $n running"; else open_agent "$n"; fi
+}
+
+cmd_start() {
+  parse_start_args "$@"
+  [ ${#names[@]} -gt 0 ] || { cmd_list "" 0; return; }
+  if [ ${#names[@]} -gt 1 ] && [ "$det" = 0 ]; then echo "laf: several names need -d (you can attach to only one)" >&2; exit 2; fi
+  for n in "${names[@]}"; do check_name "$n" || exit 2; done
+  for n in "${names[@]}"; do launch_one; done
 }
 
 # ---------- read
@@ -417,7 +442,7 @@ cmd_read() {   # name [lines=20] [page=1]; page 1 is the newest lines
   [ "$end" -ge 1 ] || { echo "no more output ($name has $total lines)"; return; }
   start=$(( end - n + 1 )); [ "$start" -ge 1 ] || start=1
   printf '%s\n' "$text" | sed -n "${start},${end}p"
-  [ "$start" -gt 1 ] && more="; older: laf read $name $n $((page + 1))"
+  [ "$start" -gt 1 ] && more="; older: laf --read $name $n $((page + 1))"
   echo "--- $name lines $start-$end of $total$more"
 }
 
@@ -431,16 +456,28 @@ cmd_update() {
 # ---------- main
 main() {
   reg_init
-  case "$1" in
-    ""|-h|--help|help) help_text ;;
-    list|ls) shift; cmd_list_args "$@" ;;
-    import) shift; cmd_import "$@" ;;
+  local action="" rest=() a
+  for a in "$@"; do
+    case "$a" in
+      -h|--help)  action=help ;;
+      -l|--list)  action=list ;;
+      --stop)     action=stop ;;
+      --delete)   action=delete ;;
+      --read)     action=read ;;
+      --import)   action=import ;;
+      --update)   action=update ;;
+      *)          rest+=("$a") ;;
+    esac
+  done
+  case "$action" in
+    help)   help_text ;;
+    list)   cmd_list_args "${rest[@]}" ;;
+    stop)   cmd_stop "${rest[@]}" ;;
+    delete) cmd_delete "${rest[@]}" ;;
+    read)   cmd_read "${rest[@]}" ;;
+    import) cmd_import "${rest[@]}" ;;
     update) cmd_update ;;
-    read)   shift; cmd_read "$@" ;;
-    stop)   shift; cmd_stop "$@" ;;
-    delete) shift; cmd_delete "$@" ;;
-    -a)     shift; if [ -z "$1" ]; then cmd_list "" 0; else cmd_attach "$@"; fi ;;
-    *)      usage ;;
+    *)      cmd_start "${rest[@]}" ;;
   esac
 }
 main "$@"

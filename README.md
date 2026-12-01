@@ -1,11 +1,12 @@
 # Lean Agents Framework (`laf`)
 
 Coding agents that stay alive in tmux, reopen from anywhere, and come back in the right folder.
+A plain word is an agent name. Everything else is a flag.
 
 ```sh
-laf -a research                       # start an agent called "research", or reattach to it
-laf -a rs1 -d "summarise my tabs"     # start in the background with a first prompt
-laf -a                                # list agents: name, engine, running/stopped, folder
+laf research                          # start an agent called "research", or reattach to it
+laf rs1 -d -p "summarise my tabs"     # start in the background with a first task
+laf                                   # list agents: name, engine, running/stopped, folder, task
 ```
 
 ## Install
@@ -16,7 +17,7 @@ You need `tmux`, bash and [Claude Code](https://claude.com/claude-code).
 curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash
 ```
 
-It is safe to run again. Running it again, or `laf update`, downloads the latest version, reinstalls it and keeps
+It is safe to run again. Running it again, or `laf --update`, downloads the latest version, reinstalls it and keeps
 your config and agent list. Prefer to read it first? `git clone https://github.com/shekhar7x/lean-agents-framework`,
 then `bin/setup.sh` does the same.
 
@@ -28,9 +29,9 @@ For browser use, install the Claude extension in each Chrome profile you want ag
 ## How it works
 
 - **tmux** keeps each agent running under its name. Close the terminal, come back later, run the same line.
-- **A small list** (`~/.local/state/laf/agents.tsv`: name, engine, folder, created, started, task) remembers every agent. If one has stopped
-  (reboot, crash), `laf -a NAME` restarts it **in its original folder**, from any directory. Claude resumes the
-  conversation by name.
+- **A small list** (`~/.local/state/laf/agents.tsv`: name, engine, folder, created, started, task) remembers every agent.
+  If one has stopped (reboot, crash), `laf NAME` restarts it **in its original folder**, from any directory. Claude
+  resumes the conversation by name.
 - **Claude starts with the Chrome extension and Remote Control on**, so it can use your signed-in browser and you can
   follow it from claude.ai/code or your phone. If your plan doesn't include Remote Control, put `LAF_REMOTE=0`
   in your config.
@@ -42,46 +43,50 @@ For browser use, install the Claude extension in each Chrome profile you want ag
 
 | | |
 |---|---|
-| `laf -a`, `laf list [GLOB] [-v]` | list agents: state, last activity, folder, task (`-v` adds the last output line) |
-| `laf -a NAME [PROMPT]` | start or reattach |
-| `-d` | start without attaching (use it when an agent starts another agent) |
+| `laf NAME` | start the agent, or reattach if it exists. New agents start in the current folder |
+| `-d` | start in the background (no attach). Needed when starting several names or from inside another agent |
+| `-p "task"`, `--prompt` | first task. Delivered when the agent starts or restarts; not sent to an agent that is already running |
 | `-e claude\|kilo` | engine for a new agent (default claude) |
 | `--here` | re-record the agent's folder as the current one |
-| `laf stop rs0 rs1 rs3`, `laf stop 'ks*' 'rs*'` | stop agents (no confirmation); they stay in the list and `laf -a NAME` restarts them. Quote patterns so your shell doesn't expand them |
-| `laf delete NAME` or `'rs*'` | list what would be deleted (deletes nothing) |
-| `laf delete NAME --confirm` | stop the agent and forget it; add `--history` to also delete its conversation |
-| `laf import [GLOB]` | list past claude/kilo sessions named like `ks1`, `ic0` that laf doesn't know yet; `--confirm` registers them, `--all` allows any name |
-| `laf read NAME [LINES] [PAGE]` | the last 20 lines of an agent's screen; `laf read rs1 50` for 50, `laf read rs1 20 2` for the 20 before those |
-| `laf update` | download the latest laf from GitHub and reinstall it (keeps your config and agent list) |
-| `laf --help`, `laf ls` | help; `ls` is the same as `list` |
+| `laf rs0 rs1 rs2 -d -p "task"` | start several at once |
 | `lafc`, `lafk` | same as `laf -e claude` / `laf -e kilo` |
+| `laf`, `laf --list [GLOB] [-v]`, `laf -l` | list agents: state, last activity, folder, task (`-v` adds the last output line) |
+| `laf --read NAME [LINES] [PAGE]` | the last 20 lines of an agent's screen; `--read rs1 50` for 50, `--read rs1 20 2` for the 20 before those |
+| `laf --stop rs0 rs1`, `laf --stop 'ks*' 'rs*'` | stop agents (no confirmation); they stay in the list and `laf NAME` restarts them |
+| `laf --delete NAME` or `'rs*'` | list what would be deleted (deletes nothing) |
+| `laf --delete NAME --confirm` | stop the agent and forget it; add `--history` to also delete its conversation |
+| `laf --import [GLOB]` | list past claude/kilo sessions named like `ks1`, `ic0` that laf doesn't know yet; `--confirm` registers them, `--all` allows any name |
+| `laf --update` | download the latest laf from GitHub and reinstall it (keeps your config and agent list) |
+| `laf --help` | the same guide in your terminal |
 
 A name always means the same agent, and an agent keeps its engine. To start a different one, use a different name.
+Patterns (`'rs*'`) only work with `--list`, `--stop`, `--delete` and `--import`; starting needs an exact name. Quote
+patterns so your shell doesn't expand them. The words `list`, `stop`, `delete`, `read`, `import`, `update` and `help`
+can't be agent names.
 
 ## Naming
 
 Use a two-letter prefix for the kind of work plus a number: `rs0 rs1 rs2 rs3` for research, `ml0 ml1 ... ml10`
-for mail. Short, easy to type, and easy to address. Avoid `.` and `:` in names (tmux treats them specially).
-To start several: `for i in 0 1 2 3; do laf -a rs$i -d "task"; done`.
+for mail. Short, easy to type, and easy to address. Letters, digits, `-` and `_` only.
+To start several: `laf rs0 rs1 rs2 rs3 -d -p "task"`.
 
 ## Talking to agents
 
-Plain tmux does the rest. The installed skill teaches your agents the same commands.
+`laf --read` and plain tmux do the rest. The installed skill teaches your agents the same commands.
 
 ```sh
-laf read rs1                                            # what is it doing? (last 20 lines)
-laf read rs1 20 2                                       # the 20 lines before those
+laf --read rs1                                          # what is it doing? (last 20 lines)
+laf --read rs1 20 2                                     # the 20 lines before those
 tmux send-keys -t "=rs1:" Escape                        # interrupt what it is doing
 sleep 0.3
 tmux send-keys -t "=rs1:" -l "also check pricing"; sleep 0.3; tmux send-keys -t "=rs1:" Enter Enter
-laf stop rs1                                            # stop it (laf still remembers its folder)
-laf delete rs1 --confirm                                # stop it and forget it
+laf --stop rs1                                          # stop it (laf still remembers its folder)
+laf --delete rs1 --confirm                              # stop it and forget it
 ```
 
-`=rs1:` means exactly rs1 (plain `rs1` could also match `rs10`). A prompt given to `laf -a` is delivered when the agent
-starts or restarts; if the agent is already running it is not sent, so use the commands above.
-
-For anything longer than a sentence, write it to a file and send the path ("read tasks/rs1.md and do it").
+`=rs1:` means exactly rs1 (plain `rs1` could also match `rs10`). A task given to a running agent is not sent, so
+message it with the commands above. For anything longer than a sentence, write it to a file and send the path
+("read tasks/rs1.md and do it").
 
 ## Your settings: `~/.config/laf/config`
 
@@ -104,10 +109,11 @@ LAF_KILO_MODEL=provider/model      # kilo wants provider/model
 export PROVIDER_API_KEY=...        # whatever key that provider needs
 ```
 
-`lafk` is installed either way and says so if kilo is missing. Then `laf -a w1 -e kilo -d "task"` (or `lafk -a w1 -d "task"`) starts a kilo agent.
-Kilo suits cheap bulk coding; keep Claude for review and judgment. Kilo names a session only when it is
-created by `kilo run`, so the first start of a kilo agent makes one tiny call ("Reply with exactly: OK") to
-create a session titled with the agent's name. After that `laf -a w1` reopens that exact session, in its folder.
+`lafk` is installed either way and says so if kilo is missing. Then `laf w1 -e kilo -d -p "task"` (or
+`lafk w1 -d -p "task"`) starts a kilo agent. Kilo suits cheap bulk coding; keep Claude for review and judgment.
+Kilo names a session only when it is created by `kilo run`, so the first start of a kilo agent makes one tiny call
+("Reply with exactly: OK") to create a session titled with the agent's name. After that `laf w1` reopens that exact
+session, in its folder.
 
 ## Uninstall
 
@@ -117,7 +123,7 @@ bin/setup.sh uninstall            # remove the commands and the skill; keeps you
 bin/setup.sh uninstall --purge    # also delete your config and agent list (asks first)
 ```
 
-None of these stop a running agent.
+Neither stops a running agent.
 
 ## House rules
 
@@ -127,7 +133,7 @@ None of these stop a running agent.
 
 ```
 bin/laf             the launcher
-bin/setup.sh        install / uninstall
+bin/setup.sh        install / uninstall / update
 skills/laf/SKILL.md the Claude skill
 ```
 
