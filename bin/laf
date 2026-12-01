@@ -113,13 +113,24 @@ reg_put()   { reg_drop "$1"; printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$REG"; }
 reg_init()  { mkdir -p "$(dirname "$REG")"; [ -f "$REG" ] || : > "$REG"; }
 
 # ---------- engines
-claude_cmd() {
-  local f="" q pq; q=$(printf %q "$1"); pq="${2:+ $(printf %q "$2")}"
+claude_project_dir() { echo "$HOME/.claude/projects/$(printf %s "$1" | sed 's#[^A-Za-z0-9]#-#g')"; }
+
+claude_session_for() {   # name dir: uuid of the newest session titled exactly NAME in that folder (empty if none)
+  local proj; proj=$(claude_project_dir "$2")
+  ls -t "$proj"/*.jsonl 2>/dev/null | while IFS= read -r f; do
+    grep -q -E "\"(customTitle|agentName)\": ?\"$1\"" "$f" && { basename "$f" .jsonl; break; }
+  done
+}
+
+claude_cmd() {   # name dir prompt: resume the session if it exists, else start one with that name (never open the picker)
+  local f="" pq sid; pq="${3:+ $(printf %q "$3")}"
   [ "${LAF_CHROME:-1}" != 0 ] && f="$f --chrome"
   [ "${LAF_REMOTE:-1}" != 0 ] && f="$f --remote-control"
   [ "${LAF_SKIP_PERMS:-1}" != 0 ] && f="$f --dangerously-skip-permissions"
   [ -n "$LAF_CLAUDE_MODEL" ] && f="$f --model $(printf %q "$LAF_CLAUDE_MODEL")"
-  echo "claude$f -r $q$pq || claude$f --name $q$pq"
+  sid=$(claude_session_for "$1" "$2")
+  if [ -n "$sid" ]; then echo "claude$f --resume $(printf %q "$sid")$pq"
+  else echo "claude$f --name $(printf %q "$1")$pq"; fi
 }
 
 kilo_sid() {
@@ -148,7 +159,7 @@ kilo_cmd() {
 
 engine_cmd() {
   case "$1" in
-    claude) claude_cmd "$2" "$4" ;;
+    claude) claude_cmd "$2" "$3" "$4" ;;
     kilo)   kilo_cmd "$2" "$3" "$4" ;;
   esac
 }
@@ -241,7 +252,7 @@ cmd_stop() {
 
 delete_claude_history() {   # name dir
   local proj f
-  proj="$HOME/.claude/projects/$(printf %s "$2" | sed 's#[^A-Za-z0-9]#-#g')"
+  proj=$(claude_project_dir "$2")
   for f in "$proj"/*.jsonl; do
     [ -f "$f" ] && grep -q -E "\"(customTitle|agentName)\": ?\"$1\"" "$f" || continue
     rm -rf "$f" "${f%.jsonl}"; echo "deleted claude session ${f##*/}"
