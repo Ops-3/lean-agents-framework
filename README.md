@@ -5,12 +5,7 @@ Run Claude Code agents that keep working after you close the terminal, and reope
 ## Quick start
 
 **1. Install what `laf` needs (once)**
-- The [Claude extension for Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn). It lets agents use your logged-in browser. Skip it if you don't need that. To set it up:
-  1. Open the link in Chrome (Edge also works) and click **Add to Chrome**.
-  2. Sign in to the extension with the same Claude account as Claude Code. It needs a Pro, Max, Team or Enterprise plan, and API keys don't work.
-  3. Start an agent (`laf kc0`). The first time, Claude Code sets up its link to Chrome. If the extension isn't detected, quit and reopen Chrome once.
-  4. Inside the agent, type `/chrome` to check the connection. If it says "Browser extension is not connected", run `/status` and make sure the extension and Claude Code use the same account and organisation.
-  More in the [Claude Code Chrome docs](https://code.claude.com/docs/en/chrome).
+- The [Claude extension for Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn), signed in with your Claude account. It lets agents use your logged-in browser (optional).
 - `tmux`. On a Mac: `brew install tmux`.
 
 **2. Install `laf`**
