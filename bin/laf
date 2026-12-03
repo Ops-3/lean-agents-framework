@@ -1,0 +1,536 @@
+#!/bin/bash
+# laf: coding agents that stay alive in tmux.
+#   laf NAME [-e claude|kilo] [-d] [--here] [-p PROMPT]      start or reattach (several names need -d)
+#   laf --list [GLOB] [-v]      laf --read NAME [LINES] [PAGE]      laf --import [GLOB] [--confirm]
+#   laf --stop NAME|GLOB...     laf --delete NAME|GLOB... [--history] [--confirm]     laf --update
+#   lafc / lafk                 laf -e claude / laf -e kilo
+
+CFG="${LAF_CONFIG:-$HOME/.config/laf/config}"
+INSTALL_URL="${LAF_INSTALL_URL:-https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh}"
+REG="${LAF_STATE:-$HOME/.local/state/laf}/agents.tsv"   # name engine dir created started task
+[ -f "$CFG" ] && . "$CFG"
+case "$(basename "$0")" in lafc) alias_e=claude ;; lafk) alias_e=kilo ;; *) alias_e="" ;; esac
+
+# ---------- helpers
+usage() { echo "laf: unknown usage. Run 'laf --help' for the commands." >&2; exit 2; }
+help_text() {
+  cat <<'EOF'
+laf: coding agents that stay alive in tmux, reopen from anywhere, in the right folder.
+A plain word is always an agent name. Everything else is a flag.
+
+START OR REOPEN
+  laf NAME                      start agent NAME, or reattach if it already exists
+  laf NAME -d                   same, but in the background (no attach)
+  laf NAME -d -p "task"         ... and give it a first task (--prompt)
+  laf rs0 rs1 rs2 -d -p "task"  start several at once (more than one name needs -d)
+  laf NAME -e kilo              pick the engine for a new agent: claude (default) or kilo
+  laf NAME --here               re-record NAME's folder as the current folder
+  lafc / lafk                   shortcuts for -e claude / -e kilo
+
+SEE WHAT IS RUNNING
+  laf, laf --list, laf -l       all agents: state, last activity, folder, task
+  laf --list rs+                only names matching a pattern (+ means any characters, same as *)
+  laf --list -v                 also show each running agent's last output line
+  laf --read NAME               last 20 lines of an agent's screen
+  laf --read NAME 50            last 50 lines
+  laf --read NAME 20 2          page 2: the 20 lines before the last 20
+
+LOAD EXISTING AGENTS
+  laf --import                  list past claude/kilo sessions named like ks1, ic0, rs3 (lists only)
+  laf --import ic+              only names matching a pattern
+  laf --import --confirm        register them, so laf NAME reopens them in their folder
+  laf --import --all            include any valid name, not just two letters + number
+
+STOP (keeps it in the list; laf NAME restarts it)
+  laf --stop rs0 rs1 rs3        stop these agents, no confirmation
+  laf --stop ks+ rs+            stop everything matching
+
+FORGET
+  laf --delete NAME             list what would be deleted (deletes nothing)
+  laf --delete rs+              same, for every name matching the pattern
+  laf --delete NAME --confirm   stop the agent and forget it
+  laf --delete NAME --history --confirm    also delete its conversation
+
+KEEP LAF CURRENT
+  laf --update                  download the latest laf from GitHub and reinstall (keeps your config and agents)
+
+NOTES
+  Patterns work with --list, --stop, --delete and --import; starting needs an exact name.
+  In a pattern + means any characters: rs+ matches rs0, rs10. '*' works too, but quote it so your shell leaves it alone.
+  Names: letters, digits, - and _ only. A prefix + number works well: rs0, rs1, ml0.
+  The words list, stop, delete, read, import, update, help can't be agent names.
+  A stopped agent restarts in its recorded folder, from any directory. An agent keeps its engine.
+  Claude agents start with Chrome, Remote Control and ALL permissions allowed (no approval prompts).
+  Settings (models, keys, turn any of those off with LAF_CHROME=0, LAF_REMOTE=0, LAF_SKIP_PERMS=0): ~/.config/laf/config
+EOF
+}
+now()        { date +%s; }
+valid_name() { [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; }
+is_glob()    { [[ "$1" == *[*?[+]* ]]; }
+tilde()      { local t='~'; echo "${1/#$HOME/$t}"; }
+short_dir()  { local d; d=$(tilde "$1"); [ ${#d} -gt 30 ] && d="...${d: -27}"; echo "$d"; }
+age() {
+  local s=$1; [ "$s" -lt 0 ] && s=0
+  if   [ "$s" -lt 60 ];    then echo "${s}s"
+  elif [ "$s" -lt 3600 ];  then echo "$((s / 60))m"
+  elif [ "$s" -lt 86400 ]; then echo "$((s / 3600))h"
+  else echo "$((s / 86400))d"; fi
+}
+
+# ---------- tmux
+alive()           { tmux has-session -t "=$1" 2>/dev/null; }
+pane_fmt()        { tmux display-message -p -t "=$1:" "$2" 2>/dev/null; }
+pane_last_line()  { tmux capture-pane -p -t "=$1:" 2>/dev/null | awk 'NF' | tail -1 | cut -c1-100; }
+current_session() { [ -n "$TMUX" ] && tmux display-message -p '#S'; }
+idle_age()        { local a; a=$(pane_fmt "$1" '#{session_activity}'); age $(( $(now) - ${a:-$(now)} )); }
+new_session()     { tmux new-session -d -s "$1" -c "$2" "[ -f $(printf %q "$CFG") ] && . $(printf %q "$CFG"); $3"; }
+open_agent() {
+  if [ -n "$TMUX" ]; then tmux switch-client -t "=$1"; else tmux attach -t "=$1" || true; fi
+}
+pane_processes() {   # command lines of everything running under the pane (portable ps)
+  local pid; pid=$(pane_fmt "$1" '#{pane_pid}')
+  ps -axo pid=,ppid=,command= 2>/dev/null | awk -v root="$pid" '
+    { c = $0; sub(/^ *[0-9]+ +[0-9]+ +/, "", c); par[$1] = $2; line[$1] = c }
+    END { for (p in line) { q = p; while (q != "" && q != 0) { if (q == root) { print line[p]; break } q = par[q] } } }'
+}
+guess_engine() {   # the pane's own program decides first; wrappers like klc.sh are found through their children
+  local procs
+  case "$(pane_fmt "$1" '#{pane_current_command}')" in
+    claude|[0-9]*.[0-9]*.[0-9]*) echo claude; return ;;
+    *kilo*|opencode)             echo kilo; return ;;
+  esac
+  procs=$(pane_processes "$1")
+  if   grep -Eq '(^|[ /])\.?kilo( |$)' <<<"$procs"; then echo kilo
+  elif grep -Eq '(^|[ /])claude( |$)' <<<"$procs"; then echo claude
+  fi
+}
+
+# ---------- registry
+reg_row()   { awk -F'\t' -v n="$1" '$1==n' "$REG" | tail -1; }
+reg_names() { awk -F'\t' '{print $1}' "$REG"; }
+reg_drop()  { awk -F'\t' -v n="$1" '$1!=n' "$REG" > "$REG.tmp" && mv "$REG.tmp" "$REG"; }
+reg_put()   { reg_drop "$1"; printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$REG"; }
+reg_init()  { mkdir -p "$(dirname "$REG")"; [ -f "$REG" ] || : > "$REG"; }
+
+# ---------- engines
+claude_project_dir() { echo "$HOME/.claude/projects/$(printf %s "$1" | sed 's#[^A-Za-z0-9]#-#g')"; }
+
+claude_session_for() {   # name dir: uuid of the newest session titled exactly NAME in that folder (empty if none)
+  local proj; proj=$(claude_project_dir "$2")
+  ls -t "$proj"/*.jsonl 2>/dev/null | while IFS= read -r f; do
+    grep -q -E "\"(customTitle|agentName)\": ?\"$1\"" "$f" && { basename "$f" .jsonl; break; }
+  done
+}
+
+claude_cmd() {   # name dir prompt: resume the session if it exists, else start one with that name (never open the picker)
+  local f="" pq sid; pq="${3:+ $(printf %q "$3")}"
+  [ "${LAF_CHROME:-1}" != 0 ] && f="$f --chrome"
+  [ "${LAF_REMOTE:-1}" != 0 ] && f="$f --remote-control $(printf %q "$1")"   # named, so it shows up as the agent in claude.ai/code
+  [ "${LAF_SKIP_PERMS:-1}" != 0 ] && f="$f --dangerously-skip-permissions"
+  [ -n "$LAF_CLAUDE_MODEL" ] && f="$f --model $(printf %q "$LAF_CLAUDE_MODEL")"
+  sid=$(claude_session_for "$1" "$2")
+  if [ -n "$sid" ]; then echo "claude$f --resume $(printf %q "$sid")$pq"
+  else echo "claude$f --name $(printf %q "$1")$pq"; fi
+}
+
+kilo_sid() {
+  kilo session list -a --format json -s "$1" 2>/dev/null | awk -v t="$1" '
+    /"id":/    { id = $0; sub(/^[^:]*: *"/, "", id); sub(/".*$/, "", id) }
+    /"title":/ { s = $0;  sub(/^[^:]*: *"/, "", s);  sub(/",?$/, "", s); if (s == t) { print id; exit } }'
+}
+kilo_seed() {
+  (cd "$2" && kilo run ${LAF_KILO_MODEL:+--model "$LAF_KILO_MODEL"} --title "$1" "Reply with exactly: OK" >/dev/null 2>&1)
+}
+kilo_session_for() {
+  local sid; sid=$(kilo_sid "$1")
+  if [ -z "$sid" ]; then
+    echo "laf: creating kilo session \"$1\"..." >&2
+    kilo_seed "$1" "$2"; sid=$(kilo_sid "$1")
+  fi
+  echo "$sid"
+}
+kilo_cmd() {
+  local f="" pq="" sid; sid=$(kilo_session_for "$1" "$2")
+  [ -n "$LAF_KILO_MODEL" ] && f=" -m $(printf %q "$LAF_KILO_MODEL")"
+  [ -n "$3" ] && pq=" --prompt $(printf %q "$3")"
+  if [ -n "$sid" ]; then echo "kilo$f -s $(printf %q "$sid")$pq"
+  else echo "laf: could not name the kilo session; starting an unnamed one" >&2; echo "kilo$f$pq"; fi
+}
+
+engine_cmd() {
+  case "$1" in
+    claude) claude_cmd "$2" "$3" "$4" ;;
+    kilo)   kilo_cmd "$2" "$3" "$4" ;;
+  esac
+}
+
+# ---------- resolving names and patterns (the one place that matches)
+matches() { [[ "$1" == $2 ]]; }
+
+unregistered_agents() {   # live tmux sessions laf does not know yet but recognises as claude/kilo
+  local x names; names=$(reg_names)
+  tmux list-sessions -F '#{session_name}' 2>/dev/null | while read -r x; do
+    grep -qx -- "$x" <<<"$names" && continue
+    [ -n "$(guess_engine "$x")" ] && echo "$x"
+  done
+}
+live_agents() { local n; for n in $(reg_names); do alive "$n" && echo "$n"; done; unregistered_agents; }
+
+pool_names() {   # reg = registered | live = running | known = registered + recognised live
+  case "$1" in
+    reg)   reg_names ;;
+    live)  live_agents ;;
+    known) reg_names; unregistered_agents ;;
+  esac
+}
+
+resolve() {   # pool arg...: exact names pass through, patterns expand against the pool
+  local pool="$1" a n names; shift; names=$(pool_names "$pool")
+  for a in "$@"; do
+    if is_glob "$a"; then for n in $names; do matches "$n" "$a" && echo "$n"; done
+    else echo "$a"; fi
+  done | awk '!seen[$0]++'
+}
+
+# ---------- list
+list_line() { printf '%-14s %-7s %-8s %-5s %-30s %s\n' "$@"; }
+
+list_registered() {   # name engine dir started task verbose
+  local state=running last
+  if alive "$1"; then last=$(idle_age "$1")
+  else state=stopped; last=$(age $(( $(now) - ${4:-$(now)} ))); fi
+  list_line "$1" "$2" "$state" "$last" "$(short_dir "$3")" "$5"
+  [ "$6" = 1 ] && [ "$state" = running ] && show_last_line "$1"
+}
+show_last_line() { local l; l=$(pane_last_line "$1"); [ -n "$l" ] && echo "    > $l"; }
+
+list_unregistered() {   # pattern verbose
+  local x e
+  for x in $(unregistered_agents); do
+    matches "$x" "$1" || continue
+    e=$(guess_engine "$x")
+    list_line "$x" "$e" running "$(idle_age "$x")" "$(short_dir "$(pane_fmt "$x" '#{pane_current_path}')")" \
+      "(not registered; laf $x adopts it)"
+    [ "$2" = 1 ] && show_last_line "$x"
+  done
+}
+
+cmd_list() {   # glob verbose
+  local filter="${1:-*}" n e d c s t
+  list_line NAME ENGINE STATE LAST FOLDER TASK
+  while IFS=$'\t' read -r n e d c s t; do
+    [ -n "$n" ] && matches "$n" "$filter" || continue
+    list_registered "$n" "$e" "$d" "$s" "$t" "$2"
+  done < "$REG"
+  list_unregistered "$filter" "$2"
+}
+
+cmd_list_args() {
+  local v=0 g="" a
+  for a in "$@"; do if [ "$a" = -v ]; then v=1; else g="$a"; fi; done
+  cmd_list "$g" "$v"
+}
+
+# ---------- stop
+stop_one() {
+  valid_name "$1" || { echo "laf: bad name '$1'" >&2; return; }
+  [ "$1" = "$(current_session)" ] && { echo "laf: $1 is the session you are inside; not stopping it" >&2; return; }
+  alive "$1" || { echo "$1 is not running"; return; }
+  tmux kill-session -t "=$1" && echo "stopped $1"
+}
+
+cmd_stop() {
+  local a n targets=()
+  [ $# -gt 0 ] || usage
+  for a in "$@"; do case "$a" in -*) usage ;; esac; done
+  targets=($(resolve live "$@"))
+  [ ${#targets[@]} -gt 0 ] || { echo "nothing matches"; return; }
+  for n in "${targets[@]}"; do stop_one "$n"; done
+}
+
+# ---------- delete
+
+delete_claude_history() {   # name dir
+  local proj f
+  proj=$(claude_project_dir "$2")
+  for f in "$proj"/*.jsonl; do
+    [ -f "$f" ] && grep -q -E "\"(customTitle|agentName)\": ?\"$1\"" "$f" || continue
+    rm -rf "$f" "${f%.jsonl}"; echo "deleted claude session ${f##*/}"
+  done
+}
+delete_kilo_history() {   # name
+  local sid; sid=$(kilo_sid "$1")
+  [ -n "$sid" ] || { echo "no kilo session titled $1"; return; }
+  kilo session delete "$sid" >/dev/null 2>&1 && echo "deleted kilo session $sid"
+}
+delete_history() {   # name engine dir
+  case "$2" in kilo) delete_kilo_history "$1" ;; *) delete_claude_history "$1" "$3" ;; esac
+}
+
+delete_one() {   # name with_history
+  local row e d
+  valid_name "$1" || { echo "laf: bad name '$1'" >&2; return; }
+  row=$(reg_row "$1")
+  [ -n "$row" ] || alive "$1" || { echo "laf: no agent named $1" >&2; return; }
+  [ "$1" = "$(current_session)" ] && { echo "laf: $1 is the session you are inside; not deleting it" >&2; return; }
+  IFS=$'\t' read -r _ e d _ <<<"$row"
+  alive "$1" && tmux kill-session -t "=$1" && echo "stopped $1"
+  reg_drop "$1"; echo "forgot $1"
+  [ "$2" = 1 ] && delete_history "$1" "$e" "$d"
+}
+
+preview_delete() {   # name with_history
+  local row e d state=stopped; row=$(reg_row "$1")
+  [ -n "$row" ] || alive "$1" || { echo "laf: no agent named $1" >&2; return; }
+  alive "$1" && state=running
+  IFS=$'\t' read -r _ e d _ <<<"$row"
+  printf 'would delete %-12s %-8s %-7s %s%s\n' "$1" "$state" "${e:-?}" "$(short_dir "$d")" "$([ "$2" = 1 ] && echo '  + conversation')"
+}
+
+cmd_delete() {
+  local confirm=0 hist=0 a n names=() targets=()
+  for a in "$@"; do
+    case "$a" in --confirm) confirm=1 ;; --history) hist=1 ;; -*) usage ;; *) names+=("$a") ;; esac
+  done
+  [ ${#names[@]} -gt 0 ] || usage
+  targets=($(resolve known "${names[@]}"))
+  [ ${#targets[@]} -gt 0 ] || { echo "nothing matches"; return; }
+  for n in "${targets[@]}"; do
+    if [ "$confirm" = 1 ]; then delete_one "$n" "$hist"; else preview_delete "$n" "$hist"; fi
+  done
+  [ "$confirm" = 1 ] || echo "Nothing deleted yet: add --confirm to delete."
+}
+
+# ---------- import
+file_mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null; }
+
+claude_sessions() {
+  local f name dir
+  grep -l -E '"(customTitle|agentName)":"[^"]+"' "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null | while read -r f; do
+    name=$(grep -m1 -o -E '"(customTitle|agentName)":"[^"]*"' "$f" | head -1 | sed -E 's/.*:"([^"]*)"/\1/')
+    dir=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | head -1 | sed -E 's/.*:"([^"]*)"/\1/')
+    [ -n "$name" ] && [ -n "$dir" ] && printf '%s\tclaude\t%s\t%s\n' "$name" "$dir" "$(file_mtime "$f")"
+  done
+}
+
+kilo_sessions() {
+  command -v kilo >/dev/null || return 0
+  kilo session list -a -n 100000 --format json 2>/dev/null | awk '
+    function val(l) { sub(/^[^:]*: *"?/, "", l); sub(/"?,?$/, "", l); return l }
+    /"title":/     { t = val($0) }
+    /"updated":/   { u = val($0) }
+    /"directory":/ { printf "%s\tkilo\t%s\t%d\n", t, val($0), u / 1000 }'
+}
+
+import_wanted() {   # name glob all
+  matches "$1" "$2" || return 1
+  if [ "$3" = 1 ]; then valid_name "$1"; else [[ "$1" =~ ^[a-z]{2}[0-9]+$ ]]; fi
+}
+
+import_candidates() {   # glob all: newest session per name, skipping agents laf already knows
+  local n e d u
+  { claude_sessions; kilo_sessions; } | sort -t"$(printf '\t')" -k4,4nr | awk -F'\t' '!seen[$1]++' |
+  while IFS=$'\t' read -r n e d u; do
+    import_wanted "$n" "$1" "$2" || continue
+    [ -z "$(reg_row "$n")" ] || continue
+    printf '%s\t%s\t%s\t%s\n' "$n" "$e" "$d" "$u"
+  done
+}
+
+import_one() {   # name engine dir updated
+  [ -d "$3" ] || { echo "  skipped $1: folder is gone ($3)"; return; }
+  reg_put "$1" "$2" "$3" "$4" "$4" "(imported)"; echo "  imported $1"
+}
+
+cmd_import() {
+  local glob="*" all=0 confirm=0 a n e d u cands count
+  for a in "$@"; do
+    case "$a" in --confirm) confirm=1 ;; --all) all=1 ;; -*) usage ;; *) glob="$a" ;; esac
+  done
+  cands=$(import_candidates "$glob" "$all")
+  [ -n "$cands" ] || { echo "nothing to import"; return; }
+  printf '%-14s %-7s %-8s %s\n' NAME ENGINE UPDATED FOLDER
+  while IFS=$'\t' read -r n e d u; do
+    printf '%-14s %-7s %-8s %s\n' "$n" "$e" "$(age $(( $(now) - u )))" "$(short_dir "$d")"
+    [ "$confirm" = 1 ] && import_one "$n" "$e" "$d" "$u"
+  done <<<"$cands"
+  count=$(grep -c . <<<"$cands")
+  [ "$confirm" = 1 ] || echo "$count found. Nothing registered yet: run 'laf --import --confirm' to add them."
+}
+
+# ---------- find an existing session by name (so laf NAME resumes it even if never imported)
+claude_find() {   # name: claude<TAB>folder<TAB>mtime of the newest session titled exactly NAME, in any folder
+  local f dir
+  f=$(grep -l -E "\"(customTitle|agentName)\": ?\"$1\"" "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null |
+    while IFS= read -r f; do printf '%s\t%s\n' "$(file_mtime "$f")" "$f"; done | sort -nr | head -1 | cut -f2-)
+  [ -n "$f" ] || return 0
+  dir=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | head -1 | sed -E 's/.*:"([^"]*)"/\1/')
+  [ -n "$dir" ] && printf 'claude\t%s\t%s\n' "$dir" "$(file_mtime "$f")"
+}
+kilo_find() {   # name: kilo<TAB>folder<TAB>updated of the newest session titled exactly NAME
+  kilo_sessions | awk -F'\t' -v n="$1" '$1 == n { printf "kilo\t%s\t%s\n", $3, $4 }' | sort -t"$(printf '\t')" -k3,3nr | head -1
+}
+find_existing() { { claude_find "$1"; kilo_find "$1"; } | sort -t"$(printf '\t')" -k3,3nr | head -1; }
+
+import_if_known() {   # a session named $n already exists in claude/kilo: register it and use its folder
+  local hit ie id iu
+  [ -z "$(reg_row "$n")" ] || return 0
+  alive "$n" && return 0
+  [ "$here" = 1 ] && return 0
+  hit=$(find_existing "$n"); [ -n "$hit" ] || return 0
+  IFS=$'\t' read -r ie id iu <<<"$hit"
+  reg_put "$n" "$ie" "$id" "$iu" "$iu" "(imported)"
+  echo "laf: found an existing $ie session named $n in $(tilde "$id"); resuming it there"
+  load_row
+}
+
+# ---------- attach / start
+load_row() { IFS=$'\t' read -r _ re rd rc rs rt <<<"$(reg_row "$n")"; }
+
+parse_start_args() {   # sets names e_arg det here p
+  names=(); e_arg=""; det=0; here=0; p=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -e)            e_arg="$2"; shift 2 ;;
+      -p|--prompt)   p="$2"; shift 2 ;;
+      -d)            det=1; shift ;;
+      --here)        here=1; shift ;;
+      -a)            shift ;;
+      -*)            echo "laf: unknown option $1 (see laf --help)" >&2; exit 2 ;;
+      *)             names+=("$1"); shift ;;
+    esac
+  done
+}
+
+check_name() {
+  if is_glob "$1"; then echo "laf: '$1' is a pattern; starting needs an exact name (patterns work with --list, --stop, --delete)" >&2; return 1; fi
+  case "$1" in
+    list|ls|stop|delete|read|import|update|help)
+      echo "laf: '$1' is a command word, not an agent name; commands are flags, e.g. laf --$([ "$1" = ls ] && echo list || echo "$1")" >&2; return 1 ;;
+  esac
+  case "$1" in *[[:space:]]*) echo "laf: '$1' is not a name; give the task with -p \"...\"" >&2; return 1 ;; esac
+  valid_name "$1" || { echo "laf: names may use letters, digits, - and _ only" >&2; return 1; }
+}
+
+adopt_live() {
+  local eng dir; eng=$(guess_engine "$n"); eng="${eng:-claude}"; dir=$(pane_fmt "$n" '#{pane_current_path}')
+  reg_put "$n" "$eng" "$dir" "$(now)" "$(now)" "(adopted)"
+  echo "laf: adopted running session $n ($eng, $(tilde "$dir"))"
+  load_row
+}
+
+pick_engine() {
+  e="${e:-$alias_e}"
+  if [ -n "$e" ] && [ -n "$re" ] && [ "$e" != "$re" ]; then
+    echo "laf: $n is a $re agent; ignoring $e (use another name for a $e agent)" >&2; e="$re"
+  fi
+  e="${e:-${re:-${LAF_ENGINE:-claude}}}"
+}
+
+start_dir() { if [ -n "$rd" ] && [ "$here" = 0 ]; then echo "$rd"; else echo "$PWD"; fi; }
+
+check_start() {   # engine dir
+  [ -d "$2" ] || { echo "laf: recorded dir is gone: $2 (use --here)" >&2; return 1; }
+  case "$1" in claude|kilo) ;; *) echo "laf: unknown engine '$1' (claude, kilo)" >&2; return 2 ;; esac
+  command -v "$1" >/dev/null || { echo "laf: '$1' is not installed" >&2; return 1; }
+}
+
+record_start() {   # dir
+  local task; task=$(printf %s "$p" | tr '\t\n' '  ' | cut -c1-60)
+  reg_put "$n" "$e" "$1" "${rc:-$(now)}" "$(now)" "${task:-$rt}"
+}
+
+start_agent() {
+  local dir cmd; dir=$(start_dir)
+  check_start "$e" "$dir" || exit $?
+  cmd=$(engine_cmd "$e" "$n" "$dir" "$p")
+  new_session "$n" "$dir" "$cmd" || exit 1
+  record_start "$dir"
+}
+
+note_running() {
+  if [ "$here" = 1 ]; then
+    reg_put "$n" "${re:-$e}" "$PWD" "${rc:-$(now)}" "${rs:-$(now)}" "$rt"
+    echo "laf: recorded $(tilde "$PWD") as $n's folder"
+  fi
+  [ -n "$p" ] && echo "laf: $n is already running, so the prompt was not sent (see 'Talking to agents' in the README)" >&2
+}
+
+launch_one() {
+  e="$e_arg"; load_row
+  if alive "$n" && [ -z "$(reg_row "$n")" ]; then adopt_live; fi
+  import_if_known
+  pick_engine
+  if alive "$n"; then note_running; else start_agent; fi
+  if [ "$det" = 1 ]; then echo "laf: $n running"; else open_agent "$n"; fi
+}
+
+cmd_start() {
+  parse_start_args "$@"
+  [ ${#names[@]} -gt 0 ] || { cmd_list "" 0; return; }
+  if [ ${#names[@]} -gt 1 ] && [ "$det" = 0 ]; then echo "laf: several names need -d (you can attach to only one)" >&2; exit 2; fi
+  for n in "${names[@]}"; do check_name "$n" || exit 2; done
+  for n in "${names[@]}"; do launch_one; done
+}
+
+# ---------- read
+pane_text() {   # whole scrollback, trailing blank lines removed
+  tmux capture-pane -p -J -S -10000 -t "=$1:" 2>/dev/null | awk '
+    { l[NR] = $0 }
+    END { n = NR; while (n > 0 && l[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print l[i] }'
+}
+
+cmd_read() {   # name [lines=20] [page=1]; page 1 is the newest lines
+  local name="$1" n="${2:-20}" page="${3:-1}" text total end start more=""
+  valid_name "$name" || usage
+  [[ "$n" =~ ^[0-9]+$ && "$page" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ] && [ "$page" -gt 0 ] ||
+    { echo "laf: lines and page must be positive numbers" >&2; exit 2; }
+  alive "$name" || { echo "laf: $name is not running" >&2; exit 1; }
+  text=$(pane_text "$name"); [ -n "$text" ] || { echo "(no output yet)"; return; }
+  total=$(printf '%s\n' "$text" | grep -c '')
+  end=$(( total - (page - 1) * n ))
+  [ "$end" -ge 1 ] || { echo "no more output ($name has $total lines)"; return; }
+  start=$(( end - n + 1 )); [ "$start" -ge 1 ] || start=1
+  printf '%s\n' "$text" | sed -n "${start},${end}p"
+  [ "$start" -gt 1 ] && more="; older: laf --read $name $n $((page + 1))"
+  echo "--- $name lines $start-$end of $total$more"
+}
+
+# ---------- update
+cmd_update() {
+  command -v curl >/dev/null || { echo "laf: curl is required to update" >&2; exit 1; }
+  echo "updating laf from GitHub..."
+  curl -fsSL "$INSTALL_URL" | bash
+}
+
+# ---------- main
+main() {
+  reg_init
+  local action="" rest=() a i
+  for a in "$@"; do
+    case "$a" in
+      -h|--help)  action=help ;;
+      -l|--list)  action=list ;;
+      --stop)     action=stop ;;
+      --delete)   action=delete ;;
+      --read)     action=read ;;
+      --import)   action=import ;;
+      --update)   action=update ;;
+      *)          rest+=("$a") ;;
+    esac
+  done
+  case "$action" in list|stop|delete|import)   # in a pattern, + means the same as *
+    for i in "${!rest[@]}"; do rest[$i]="${rest[$i]//+/*}"; done ;;
+  esac
+  case "$action" in
+    help)   help_text ;;
+    list)   cmd_list_args "${rest[@]}" ;;
+    stop)   cmd_stop "${rest[@]}" ;;
+    delete) cmd_delete "${rest[@]}" ;;
+    read)   cmd_read "${rest[@]}" ;;
+    import) cmd_import "${rest[@]}" ;;
+    update) cmd_update ;;
+    *)      cmd_start "${rest[@]}" ;;
+  esac
+}
+main "$@"

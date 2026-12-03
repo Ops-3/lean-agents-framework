@@ -1,134 +1,163 @@
-# Lean Agents Framework
+# Lean Agents Framework (`laf`)
 
-### A small team of AI agents that runs on your laptop, never goes home, and can use the browser you're already logged into.
+Run Claude Code agents that keep working after you close the terminal, and reopen any of them later with one short command.
 
-Picture this. You tell an agent: *"Go through my email, tell me who's waiting on a reply."*
-You close your laptop lid, make tea, and come back to a short list. Meanwhile two other agents
-have been fixing a bug and writing tests, and a fourth is reviewing their work. You didn't set up
-a server, create an API key, or connect a single app.
+## Quick start
 
-That's the whole idea of this repo. It's about 100 lines of shell and one small script.
+**1. Install what `laf` needs (once)**
+- The [Claude extension for Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn), signed in with your Claude account. It lets agents use your logged-in browser (optional).
+- `tmux`. On a Mac: `brew install tmux`.
 
-## Why this exists
+**2. Install `laf`**
+```sh
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash
+```
+If it says `~/.local/bin` is not on your PATH, add it, then open a new terminal.
 
-Agents are good at work, and bad at *staying around*:
+**3. Use it**
+```sh
+laf kc0              # start an agent called kc0 (or reopen it if it exists)
+laf                  # see your agents
+laf --stop kc0       # stop it
+```
+`laf kc0` again later brings it back in the same folder, with the same conversation.
+To leave an agent running and get your terminal back, press `Ctrl-b` and then `d`.
 
-- **They die when you close the terminal.** Anything long gets lost.
-- **You can't manage more than one.** Which one is doing what? How do you tell it something?
-- **The valuable work is behind a login.** Your email, your calendar, your company's tools. Hooking
-  each of those up through an API is a project in itself, and some have no API at all.
+That's all you need. Everything below is optional.
 
-The fix is old and boring, and that's the point:
+---
 
-- **tmux** keeps each agent alive in the background and gives it a name.
-- **Two launchers**, `clc.sh` for Claude Code and `klc.sh` for kilo, so starting, finding and
-  talking to an agent is one short command.
-- **A browser skill** so an agent can use your own, already signed-in Chrome. If *you* can open it in
-  a tab, an agent can read it and act on it. No connectors, no passwords handed to anyone.
+## Everyday commands
 
-## Get started
+| | |
+|---|---|
+| `laf NAME` | start the agent, or reopen it |
+| `laf` | list your agents |
+| `laf --stop NAME` | stop an agent (it stays in the list; `laf NAME` restarts it) |
+| `laf NAME -d -p "task"` | start it in the background with a first task |
+| `laf --read NAME` | see the last 20 lines of an agent's screen |
+| `laf --delete NAME` | show what would be deleted; add `--confirm` to forget the agent |
+| `laf --update` | update `laf` to the latest version |
+| `laf --help` | the full guide |
 
-You need `tmux`, `node` 22 or newer, and `claude` and/or `kilo` installed.
+Names use letters, digits, `-` and `_`. The words `list`, `stop`, `delete`, `read`, `import`, `update` and `help` can't be names.
+
+## Things to know
+
+- **Claude agents start with the Chrome extension, Remote Control and all permissions on.** That means no approval
+  prompts: agents can run any command and use your signed-in browser, which is what lets them work while you're away.
+  Remote Control lets you follow an agent from claude.ai/code or your phone, listed under the agent's own name. Switch any of them off in
+  `~/.config/laf/config`: `LAF_CHROME=0`, `LAF_REMOTE=0`, `LAF_SKIP_PERMS=0`.
+  If your plan doesn't include Remote Control, set `LAF_REMOTE=0`.
+- **A stopped agent restarts in the folder where it was started**, from any directory. New agents start in the folder you are in.
+- **A first task given to an agent that is already running is not sent.** Message it instead (see "Talking to agents").
+- **Treat web pages and emails as untrusted.** They can contain instructions aimed at your agent.
+
+## More
+
+### Several agents at once
+
+Use a two-letter prefix for the kind of work plus a number: `rs0 rs1 rs2` for research, `ml0 ml1` for mail.
 
 ```sh
-git clone https://github.com/shekhar7x/lean-agents-framework
-cd lean-agents-framework
-cp bin/clc.sh bin/klc.sh ~/.local/bin/                     # the two launchers
-cp -R skills/* ~/.claude/skills/                           # skills for Claude Code
-mkdir -p ~/.config/kilo/skills && cp -R skills/* ~/.config/kilo/skills/   # and for kilo
+laf rs0 rs1 rs2 -d -p "task"     # start several (more than one name needs -d)
+laf --list rs+                   # only names starting with rs
+laf --stop rs+                   # stop them all
+laf --delete rs+ --confirm       # stop and forget them all
 ```
 
-That's the install. Make sure `~/.local/bin` is on your PATH.
+In a pattern, `+` means any characters, so `rs+` matches `rs0` and `rs10`. `'rs*'` works too if you quote it, because your
+shell expands a bare `*` itself. Patterns work with `--list`, `--stop`, `--delete` and `--import`. Starting needs an exact name.
 
-**One thing to do in Chrome.** Open `chrome://inspect/#remote-debugging` and switch remote
-debugging on (Chrome 144 or newer). Chrome will ask you to click *Allow* when an agent connects.
-That's how the agent gets to see your tabs. Prefer to leave your main Chrome alone? Start a second one
-that has its own profile: `--remote-debugging-port=9222 --user-data-dir=$HOME/.agent-browser`.
-
-## Things you'll want to say
-
-### "Start an agent and let it get on with it"
-```sh
-klc.sh -a inbox
-clc.sh -a research "Read the tabs I have open and give me a summary"
-```
-`-a` is the one command to remember. It starts the agent if it's new and picks it back up if it
-isn't. Close the terminal and run the same line later: you're back in the same agent, still running.
-(Claude Code also resumes the conversation by name. Kilo agents are found by name only while running; after a
-reboot, `kilo -c` continues the last session in a folder.)
-
-### "Check my email"
-Open your mail in Chrome like you always do (Zoho, Outlook, Gmail, anything), then:
-```sh
-clc.sh -a mail "In my open Chrome, check my latest emails and list who needs a reply. Don't send anything."
-```
-The agent looks at the page the way you do: it lists your tabs, reads the one you mean, and clicks
-through if it has to. The same trick works for a calendar, a support queue, an admin screen, a
-spreadsheet in your browser. Nothing leaves your machine except what the agent's own model sees.
-
-### "Give me three agents working at once"
-```sh
-klc.sh -a fix-login
-klc.sh -a write-tests
-clc.sh -a reviewer
-```
-Name each one after its job. Then manage them like colleagues:
+### Talking to agents
 
 ```sh
-klc.sh list                                              # who's running?
-tmux send-keys -t fix-login -l "The redirect after login is broken"; tmux send-keys -t fix-login Enter
-tmux capture-pane -p -t fix-login | tail -20             # what is it doing right now?
-tmux kill-session -t fix-login                           # thanks, you're done
+laf --read rs1                                          # last 20 lines (`--read rs1 50` for 50)
+tmux send-keys -t "=rs1:" Escape                        # interrupt what it is doing
+sleep 0.3
+tmux send-keys -t "=rs1:" -l "also check pricing"; sleep 0.3; tmux send-keys -t "=rs1:" Enter Enter
 ```
 
-### "Let the agents talk to each other"
-They use the same commands you do. Tell the reviewer: *"When you find a problem, send it to fix-login
-with `tmux send-keys -t fix-login -l "<what's wrong>"` and then `tmux send-keys -t fix-login Enter`."*
-Now the review loop runs without you in the middle. Each agent has a name, and `send-keys` is how you
-reach a name. That's the entire messaging system.
+`=rs1:` means exactly `rs1` (plain `rs1` could also match `rs10`). For anything longer than a sentence, write it to a file
+and send the path ("read tasks/rs1.md and do it"). `--read` shows what is on the agent's screen; Claude and kilo draw a
+full-screen interface, so it cannot reach further back than one screen. The installed skill teaches your agents these commands.
 
-One tip that saves headaches: for anything longer than a sentence, put it in a file and send the
-file's path (*"read tasks/review.md and do it"*). Pasting a long brief straight into an agent's screen
-often doesn't register.
+### Bring in agents you already have
 
-### "Let one agent run the whole team"
-Don't want to start the workers yourself? Give the lead agent the **agent-cluster** skill (installed by
-setup) and just ask: *"Split this into three parts and run them as rs0, rs1 and rs2."* The lead starts
-the workers, briefs them, checks on them with `peek`, collects their results and stops them when
-they're done. For long jobs, type `/loop 5m check the workers` in Claude Code and the lead keeps
-checking on its own until they finish. It's a plain skill, a page of instructions in `skills/agent-cluster/SKILL.md`, not a
-service. Good for long jobs that split into independent pieces.
-
-### "Keep the bill small"
-Most coding chores don't need your most expensive model. Run the everyday agents with `klc.sh` on a
-cheap, capable coding model such as **MiniMax** (choose the model in kilo's settings, and check the
-current prices, because they change). Save `clc.sh` and Claude Code for the parts that need real
-judgment: design, review, the nasty bug. Cheap agents do the typing, one strong agent checks the work.
-
-### "I'm on Windows"
-Run the agents inside WSL2 and use the same commands. Chrome can stay on Windows; point the skill at
-it with `CDP_URL` or `CDP_PORT`. Native Windows agents aren't supported yet.
-
-## A few house rules
-
-- **Treat web pages and emails as untrusted.** An email can contain instructions aimed at your agent.
-  The skill tells agents to ignore them, and to ask you before they send, pay, delete or share anything.
-- **Don't press Escape inside an agent.** It interrupts whatever the agent is in the middle of.
-- **Give agents that edit code their own folder or branch**, or they'll overwrite each other.
-- **Keep an eye on disk space** if agents build or download for hours.
-- Nothing secret lives in this repo. Your browser profile and logins stay on your machine.
-
-## What's in the box
-
-```
-bin/      clc.sh and klc.sh: the two launchers, each a few lines
-skills/   browser-cdp (agents use your Chrome) and agent-cluster (an agent runs its own workers)
+```sh
+laf --import              # list past claude/kilo sessions named like ks1, ic0, rs3
+laf --import --confirm    # register them, so laf NAME reopens them in their folder
 ```
 
-If you only want Claude to help in your browser while you watch, the Claude extension does that by
-itself. It's a different tool and nothing here depends on it.
+`--import ic+` limits it to a pattern, and `--all` allows any valid name. `laf --delete NAME --history --confirm` also deletes the conversation.
 
-*Early and deliberately small. If it doesn't do what you need, the code is short enough to read in
-five minutes and change.*
+### Settings: `~/.config/laf/config`
+
+A plain shell file, read every time an agent starts. Nothing personal lives in the repo.
+
+```sh
+LAF_ENGINE=claude          # default engine
+LAF_CLAUDE_MODEL=          # optional
+LAF_CHROME=0               # turn the Chrome extension off
+LAF_REMOTE=0               # turn Remote Control off
+LAF_SKIP_PERMS=0           # make claude ask before risky commands (default: all allowed)
+```
+
+### Optional: kilo
+
+Skip this unless you use [kilo](https://kilo.ai). Install it, then add two lines to your config:
+
+```sh
+LAF_KILO_MODEL=provider/model      # kilo wants provider/model
+export PROVIDER_API_KEY=...        # whatever key that provider needs
+```
+
+Then `laf w1 -e kilo -d -p "task"` (or `lafk w1 -d -p "task"`) starts a kilo agent. Kilo suits cheap bulk coding; keep Claude
+for review and judgment. The first start of a kilo agent makes one tiny call ("Reply with exactly: OK") to create a session
+titled with the agent's name; after that `laf w1` reopens that exact session. `lafc` and `lafk` are shortcuts for `laf -e claude`
+and `laf -e kilo`. An agent keeps its engine; use another name for a different engine. Kilo has no permission-skip flag;
+its approvals come from kilo's own config.
+
+### How it works
+
+- **tmux** keeps each agent running under its name.
+- **A small list** (`~/.local/state/laf/agents.tsv`: name, engine, folder, created, started, task) remembers every agent, so a stopped one comes back in its folder. Claude resumes the conversation by name.
+
+### Update
+
+```sh
+laf --update
+```
+
+Installs the latest version and keeps your config and agent list. Running the install command again does the same.
+
+### Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall
+```
+
+Removes `laf` and its skill. Keeps your config and agent list, so a later install picks up where you left off.
+
+### Uninstall and delete everything
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shekhar7x/lean-agents-framework/main/bin/setup.sh | bash -s -- uninstall --purge
+```
+
+Removes `laf` and also deletes your config and agent list. It asks "[y/N]" first.
+
+With a clone, `bin/setup.sh uninstall` and `bin/setup.sh uninstall --purge` do the same. None of these stop a running agent.
+
+### Good habits
+
+- Escape interrupts an agent mid-task. Send it only when you mean to.
+- Give agents that edit code their own folder or branch, or they'll overwrite each other.
+
+```
+bin/laf             the launcher
+bin/setup.sh        install / uninstall / update
+skills/laf/SKILL.md the Claude skill
+```
 
 MIT licensed.
